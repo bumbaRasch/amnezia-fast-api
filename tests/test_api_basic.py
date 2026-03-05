@@ -59,7 +59,9 @@ async def test_health_db_failure_returns_degraded(client, auth_headers):
 
 @pytest.mark.asyncio
 async def test_auth_rejects_bad_token(client):
-    resp = await client.get("/api/v1/clients", headers={"Authorization": "Bearer wrong"})
+    resp = await client.get(
+        "/api/v1/clients", headers={"Authorization": "Bearer wrong"}
+    )
     assert resp.status_code == 401
 
 
@@ -90,4 +92,7 @@ async def test_security_headers_present(client, auth_headers):
     # SEC-1: XSS auditor disabled
     assert resp.headers.get("X-XSS-Protection") == "0"
     # SEC-2: strict CSP for API
-    assert resp.headers.get("Content-Security-Policy") == "default-src 'none'; frame-ancestors 'none'"
+    assert (
+        resp.headers.get("Content-Security-Policy")
+        == "default-src 'none'; frame-ancestors 'none'"
+    )

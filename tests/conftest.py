@@ -34,8 +34,12 @@ from app.main import app
 
 TEST_DB_URL = "sqlite+aiosqlite://"
 
-engine_test = create_async_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
-async_session_test = async_sessionmaker(engine_test, class_=AsyncSession, expire_on_commit=False)
+engine_test = create_async_engine(
+    TEST_DB_URL, connect_args={"check_same_thread": False}
+)
+async_session_test = async_sessionmaker(
+    engine_test, class_=AsyncSession, expire_on_commit=False
+)
 
 
 async def override_get_db():

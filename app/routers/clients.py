@@ -68,7 +68,10 @@ async def _acquire_allocation_lock(db: AsyncSession) -> None:
     dialect = db.bind.dialect.name if db.bind else "unknown"
     if dialect == "postgresql":
         from sqlalchemy import text
-        await db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": _ALLOC_LOCK_ID})
+
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": _ALLOC_LOCK_ID}
+        )
     # For SQLite (used in tests) — no advisory locks, single-writer is fine.
 
 
@@ -130,7 +133,9 @@ async def _issue_one(
 
     # Check name uniqueness among active clients
     name_check = await db.execute(
-        select(Client).where(Client.name == req.name, Client.status == ClientStatus.active.value)
+        select(Client).where(
+            Client.name == req.name, Client.status == ClientStatus.active.value
+        )
     )
     if name_check.scalar_one_or_none():
         raise HTTPException(
@@ -193,13 +198,15 @@ async def _issue_one(
         ) from exc
 
     # Audit log (DB-5: include FK)
-    db.add(AuditLog(
-        action="issue",
-        client_name=req.name,
-        client_id=client.id,
-        details=f"vpn_ip={vpn_ip} user_id={req.user_id}",
-        ip_address=client_ip,
-    ))
+    db.add(
+        AuditLog(
+            action="issue",
+            client_name=req.name,
+            client_id=client.id,
+            details=f"vpn_ip={vpn_ip} user_id={req.user_id}",
+            ip_address=client_ip,
+        )
+    )
 
     # Build response with in-memory secrets (returned once, then gone)
     return ClientIssueResponse(
@@ -229,7 +236,9 @@ def _client_to_read_response(client: Client) -> ClientReadResponse:
 # ── Endpoints ─────────────────────────────────────────────────────
 
 
-@router.post("/issue", response_model=ClientIssueResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/issue", response_model=ClientIssueResponse, status_code=status.HTTP_201_CREATED
+)
 @limiter.limit(settings.rate_limit_issue)
 async def issue_client(
     request: Request,
@@ -247,7 +256,7 @@ async def issue_client(
             status_code=status.HTTP_200_OK,
             content={
                 "detail": "Already issued. Config was returned once and is no longer available. "
-                          "Revoke and re-issue if a new config is needed.",
+                "Revoke and re-issue if a new config is needed.",
             },
             headers={"X-Idempotent": "true"},
         )
@@ -255,7 +264,11 @@ async def issue_client(
     return result
 
 
-@router.post("/batch-issue", response_model=BatchIssueResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/batch-issue",
+    response_model=BatchIssueResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 @limiter.limit(settings.rate_limit_batch)
 async def batch_issue_clients(
     request: Request,
@@ -273,18 +286,22 @@ async def batch_issue_clients(
         try:
             result = await _issue_one(client_req, db, client_ip, extra_used)
             if result is None:
-                errors.append({
-                    "index": i,
-                    "name": client_req.name,
-                    "error": "Already issued (idempotent duplicate)",
-                })
+                errors.append(
+                    {
+                        "index": i,
+                        "name": client_req.name,
+                        "error": "Already issued (idempotent duplicate)",
+                    }
+                )
                 continue
             issued.append(result)
             extra_used.add(ipaddress.IPv4Address(result.vpn_ip))
         except HTTPException as he:
             errors.append({"index": i, "name": client_req.name, "error": he.detail})
         except Exception:
-            errors.append({"index": i, "name": client_req.name, "error": "Provisioning failed"})
+            errors.append(
+                {"index": i, "name": client_req.name, "error": "Provisioning failed"}
+            )
             logger.exception("batch issue error", client_name=client_req.name)
 
     if issued:
@@ -331,13 +348,15 @@ async def revoke_client(
     # CQ-5: deactivated_at covers both manual revoke and auto-expire
     client.deactivated_at = datetime.datetime.now(datetime.timezone.utc)
 
-    db.add(AuditLog(
-        action="revoke",
-        client_name=client.name,
-        client_id=client.id,
-        details=f"reason={body.reason if body else 'none'}",
-        ip_address=client_ip,
-    ))
+    db.add(
+        AuditLog(
+            action="revoke",
+            client_name=client.name,
+            client_id=client.id,
+            details=f"reason={body.reason if body else 'none'}",
+            ip_address=client_ip,
+        )
+    )
 
     await db.commit()
     return _client_to_read_response(client)
@@ -347,7 +366,8 @@ async def revoke_client(
 async def list_clients(
     request: Request,
     status_filter: ClientStatus | None = Query(
-        None, alias="status",
+        None,
+        alias="status",
         description="Filter by status: active, revoked, expired",
     ),
     page: int = Query(1, ge=1, description="Page number"),

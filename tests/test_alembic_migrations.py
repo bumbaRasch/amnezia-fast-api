@@ -57,12 +57,20 @@ def pg_sync_url():
 
     subprocess.check_call(
         [
-            "docker", "run", "--rm", "-d",
-            "--name", _PG_CONTAINER,
-            "-e", f"POSTGRES_USER={_PG_USER}",
-            "-e", f"POSTGRES_PASSWORD={_PG_PASS}",
-            "-e", f"POSTGRES_DB={_PG_DB}",
-            "-p", f"{_PG_PORT}:5432",
+            "docker",
+            "run",
+            "--rm",
+            "-d",
+            "--name",
+            _PG_CONTAINER,
+            "-e",
+            f"POSTGRES_USER={_PG_USER}",
+            "-e",
+            f"POSTGRES_PASSWORD={_PG_PASS}",
+            "-e",
+            f"POSTGRES_DB={_PG_DB}",
+            "-p",
+            f"{_PG_PORT}:5432",
             "postgres:16-alpine",
         ],
         stdout=subprocess.DEVNULL,
@@ -98,6 +106,7 @@ def _alembic_run(command: str, pg_sync_url: str) -> subprocess.CompletedProcess:
     renames/deletes.
     """
     import shutil
+
     pycache = os.path.join(
         os.path.dirname(__file__), "..", "alembic", "versions", "__pycache__"
     )
@@ -178,6 +187,4 @@ def test_current_head_matches_alembic_history(pg_sync_url):
         env=env,
     )
     combined = result.stdout + result.stderr
-    assert "head" in combined, (
-        f"Expected 'head' in alembic current output:\n{combined}"
-    )
+    assert "head" in combined, f"Expected 'head' in alembic current output:\n{combined}"

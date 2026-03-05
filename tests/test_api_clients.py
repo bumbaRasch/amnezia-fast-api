@@ -14,7 +14,6 @@ import pytest
 from app.models import Client, ClientStatus
 
 
-
 # ── Issue ─────────────────────────────────────────────────────────
 
 
@@ -57,8 +56,12 @@ async def test_issue_client_creates_audit_log(client, mock_wg, auth_headers):
 
 @pytest.mark.asyncio
 async def test_issue_duplicate_name_409(client, mock_wg, auth_headers):
-    await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "dup"})
-    resp = await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "dup"})
+    await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "dup"}
+    )
+    resp = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "dup"}
+    )
     assert resp.status_code == 409
     assert "conflict" in resp.json()["detail"].lower()
 
@@ -128,8 +131,12 @@ async def test_get_nonexistent_client_404(client, auth_headers):
 
 @pytest.mark.asyncio
 async def test_list_clients_with_status_filter(client, mock_wg, auth_headers):
-    await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "a1"})
-    await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "a2"})
+    await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "a1"}
+    )
+    await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "a2"}
+    )
 
     resp = await client.get("/api/v1/clients?status=active", headers=auth_headers)
     assert resp.status_code == 200
@@ -142,7 +149,9 @@ async def test_list_clients_with_status_filter(client, mock_wg, auth_headers):
 @pytest.mark.asyncio
 async def test_list_clients_pagination(client, mock_wg, auth_headers):
     for i in range(5):
-        await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": f"p{i}"})
+        await client.post(
+            "/api/v1/clients/issue", headers=auth_headers, json={"name": f"p{i}"}
+        )
 
     resp = await client.get("/api/v1/clients?page=1&page_size=2", headers=auth_headers)
     assert resp.status_code == 200
@@ -168,7 +177,9 @@ async def test_list_clients_pagination(client, mock_wg, auth_headers):
         pytest.param("page=1&page_size=201", 422, id="page_size_over_max"),
     ],
 )
-async def test_list_clients_pagination_invalid(client, auth_headers, qs, expected_status):
+async def test_list_clients_pagination_invalid(
+    client, auth_headers, qs, expected_status
+):
     """TEST-3: Invalid pagination params must return 422."""
     resp = await client.get(f"/api/v1/clients?{qs}", headers=auth_headers)
     assert resp.status_code == expected_status
@@ -177,8 +188,12 @@ async def test_list_clients_pagination_invalid(client, auth_headers, qs, expecte
 @pytest.mark.asyncio
 async def test_list_clients_pagination_beyond_data(client, mock_wg, auth_headers):
     """TEST-3: Page number far beyond existing data returns empty list."""
-    await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "only-one"})
-    resp = await client.get("/api/v1/clients?page=999&page_size=50", headers=auth_headers)
+    await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "only-one"}
+    )
+    resp = await client.get(
+        "/api/v1/clients?page=999&page_size=50", headers=auth_headers
+    )
     assert resp.status_code == 200
     data = resp.json()
     assert data["items"] == []
@@ -189,7 +204,9 @@ async def test_list_clients_pagination_beyond_data(client, mock_wg, auth_headers
 @pytest.mark.asyncio
 async def test_list_clients_pagination_max_page_size(client, mock_wg, auth_headers):
     """TEST-3: page_size=200 (boundary) is accepted."""
-    resp = await client.get("/api/v1/clients?page=1&page_size=200", headers=auth_headers)
+    resp = await client.get(
+        "/api/v1/clients?page=1&page_size=200", headers=auth_headers
+    )
     assert resp.status_code == 200
 
 
@@ -220,7 +237,9 @@ async def test_revoke_client(client, mock_wg, auth_headers):
 @pytest.mark.asyncio
 async def test_revoke_already_revoked_409(client, mock_wg, auth_headers):
     issue_resp = await client.post(
-        "/api/v1/clients/issue", headers=auth_headers, json={"name": "rev2"},
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "rev2"},
     )
     cid = issue_resp.json()["id"]
     await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
@@ -239,7 +258,9 @@ async def test_revoke_nonexistent_404(client, mock_wg, auth_headers):
 @pytest.mark.asyncio
 async def test_revoke_creates_audit_entry(client, mock_wg, auth_headers):
     issue_resp = await client.post(
-        "/api/v1/clients/issue", headers=auth_headers, json={"name": "aud-rev"},
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "aud-rev"},
     )
     cid = issue_resp.json()["id"]
     await client.post(
@@ -255,7 +276,9 @@ async def test_revoke_creates_audit_entry(client, mock_wg, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_revoke_expired_client_409(client, mock_wg, auth_headers, db_session_factory):
+async def test_revoke_expired_client_409(
+    client, mock_wg, auth_headers, db_session_factory
+):
     """An already-expired client cannot be revoked again."""
     async with db_session_factory() as db:
         c = Client(
@@ -264,7 +287,8 @@ async def test_revoke_expired_client_409(client, mock_wg, auth_headers, db_sessi
             public_key="PUBKEY_EXPIRED_409_TEST_XXXXXXXXX==",
             status=ClientStatus.expired.value,
             deactivated_at=datetime.datetime.now(datetime.timezone.utc),
-            expires_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1),
+            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=1),
         )
         db.add(c)
         await db.commit()
@@ -279,7 +303,9 @@ async def test_revoke_expired_client_409(client, mock_wg, auth_headers, db_sessi
 async def test_revoke_calls_delete_config_file(client, mock_wg, auth_headers):
     """Revoking a client should trigger delete_client_config_file."""
     resp = await client.post(
-        "/api/v1/clients/issue", headers=auth_headers, json={"name": "del-conf"},
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "del-conf"},
     )
     cid = resp.json()["id"]
     await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
@@ -314,7 +340,9 @@ async def test_batch_issue(client, mock_wg, auth_headers):
 @pytest.mark.asyncio
 async def test_batch_issue_partial_failure(client, mock_wg, auth_headers):
     """First succeeds, second has a duplicate name → partial success."""
-    await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "exists"})
+    await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "exists"}
+    )
 
     resp = await client.post(
         "/api/v1/clients/batch-issue",
@@ -339,11 +367,15 @@ async def test_batch_issue_partial_failure(client, mock_wg, auth_headers):
 @pytest.mark.asyncio
 async def test_revoked_name_can_be_reissued(client, mock_wg, auth_headers):
     """After revoking, the same name can be used for a new client."""
-    resp1 = await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "reuse"})
+    resp1 = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "reuse"}
+    )
     cid = resp1.json()["id"]
     await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
 
-    resp2 = await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "reuse"})
+    resp2 = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "reuse"}
+    )
     assert resp2.status_code == 201
     assert resp2.json()["name"] == "reuse"
     # Different client IDs
@@ -362,19 +394,29 @@ async def test_concurrent_issue_same_name(client, mock_wg, auth_headers):
     SQLite (tests) and PostgreSQL (prod) now behave consistently.
     """
     results = await asyncio.gather(
-        client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "race"}),
-        client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "race"}),
+        client.post(
+            "/api/v1/clients/issue", headers=auth_headers, json={"name": "race"}
+        ),
+        client.post(
+            "/api/v1/clients/issue", headers=auth_headers, json={"name": "race"}
+        ),
     )
     statuses = sorted(r.status_code for r in results)
     assert statuses == [201, 409], f"Unexpected statuses: {statuses}"
 
 
 @pytest.mark.asyncio
-async def test_concurrent_issue_different_names_get_unique_ips(client, mock_wg, auth_headers):
+async def test_concurrent_issue_different_names_get_unique_ips(
+    client, mock_wg, auth_headers
+):
     """TEST-2: Two simultaneous issues with different names — both succeed with unique IPs."""
     results = await asyncio.gather(
-        client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "alice"}),
-        client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "bob"}),
+        client.post(
+            "/api/v1/clients/issue", headers=auth_headers, json={"name": "alice"}
+        ),
+        client.post(
+            "/api/v1/clients/issue", headers=auth_headers, json={"name": "bob"}
+        ),
     )
     statuses = sorted(r.status_code for r in results)
     assert statuses == [201, 201], f"Expected [201, 201], got {statuses}"
@@ -386,13 +428,21 @@ async def test_concurrent_issue_different_names_get_unique_ips(client, mock_wg, 
 @pytest.mark.asyncio
 async def test_concurrent_issue_and_revoke(client, mock_wg, auth_headers):
     """TEST-2: Issue a client, then concurrently issue another + revoke the first."""
-    resp = await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "first"})
+    resp = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "first"}
+    )
     assert resp.status_code == 201
     cid = resp.json()["id"]
 
     results = await asyncio.gather(
-        client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "second"}),
-        client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers, json={"reason": "race"}),
+        client.post(
+            "/api/v1/clients/issue", headers=auth_headers, json={"name": "second"}
+        ),
+        client.post(
+            f"/api/v1/clients/{cid}/revoke",
+            headers=auth_headers,
+            json={"reason": "race"},
+        ),
     )
     statuses = sorted(r.status_code for r in results)
     # Both should succeed: issue=201, revoke=200
@@ -407,7 +457,9 @@ async def test_concurrent_double_revoke(client, mock_wg, auth_headers):
     Tests (SQLite): FOR UPDATE is a no-op, both may see 'active' → [200, 200].
     We assert the weaker contract: at least one succeeds.
     """
-    resp = await client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "doomed"})
+    resp = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "doomed"}
+    )
     cid = resp.json()["id"]
 
     results = await asyncio.gather(

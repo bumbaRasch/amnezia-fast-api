@@ -22,17 +22,25 @@ class ClientIssueRequest(BaseModel):
     """Issue a new client config."""
 
     name: str = Field(
-        ..., min_length=1, max_length=128,
+        ...,
+        min_length=1,
+        max_length=128,
         description="Unique human-readable client name (letters, digits, hyphens, underscores, dots)",
     )
-    user_id: str | None = Field(None, max_length=128, description="External user ID (e.g. Telegram ID)")
+    user_id: str | None = Field(
+        None, max_length=128, description="External user ID (e.g. Telegram ID)"
+    )
     request_id: str | None = Field(None, max_length=128, description="Idempotency key")
-    dns: str | None = Field(None, description="Override DNS for client (default from settings)")
+    dns: str | None = Field(
+        None, description="Override DNS for client (default from settings)"
+    )
     wg_allowed_ips: str | None = Field(
         None,
         description="Client WireGuard AllowedIPs override (default 0.0.0.0/0, ::/0)",
     )
-    expires_at: datetime.datetime | None = Field(None, description="Optional expiry timestamp (UTC)")
+    expires_at: datetime.datetime | None = Field(
+        None, description="Optional expiry timestamp (UTC)"
+    )
 
     @field_validator("name")
     @classmethod

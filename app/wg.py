@@ -164,7 +164,9 @@ async def _docker_exec_safe(args: list[str]) -> str:
     stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
         # Log full stderr for debugging, but never expose it to the caller
-        logger.error("docker exec failed", returncode=proc.returncode, stderr=stderr.decode())
+        logger.error(
+            "docker exec failed", returncode=proc.returncode, stderr=stderr.decode()
+        )
         raise RuntimeError("Server configuration command failed")
     return stdout.decode()
 
@@ -175,13 +177,22 @@ async def _docker_exec_shell(command: str) -> str:
     WARNING: Only use with fully-validated/safe strings.
     """
     proc = await asyncio.create_subprocess_exec(
-        "docker", "exec", settings.awg_container_name, "sh", "-c", command,
+        "docker",
+        "exec",
+        settings.awg_container_name,
+        "sh",
+        "-c",
+        command,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
-        logger.error("docker exec shell failed", returncode=proc.returncode, stderr=stderr.decode())
+        logger.error(
+            "docker exec shell failed",
+            returncode=proc.returncode,
+            stderr=stderr.decode(),
+        )
         raise RuntimeError("Server configuration command failed")
     return stdout.decode()
 
@@ -210,11 +221,19 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
 
     try:
         # Add peer using exec form (no shell needed for wg set)
-        await _docker_exec_safe([
-            "awg", "set", iface, "peer", public_key,
-            "preshared-key", psk_file,
-            "allowed-ips", f"{vpn_ip}/32",
-        ])
+        await _docker_exec_safe(
+            [
+                "awg",
+                "set",
+                iface,
+                "peer",
+                public_key,
+                "preshared-key",
+                psk_file,
+                "allowed-ips",
+                f"{vpn_ip}/32",
+            ]
+        )
     finally:
         # Always clean up temp PSK file, even on failure (SEC-5)
         await _docker_exec_safe(["rm", "-f", psk_file])
@@ -232,7 +251,9 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
     loop = asyncio.get_running_loop()
     if await loop.run_in_executor(None, local_conf.exists):
         try:
-            await loop.run_in_executor(None, partial(_append_text, local_conf, peer_block))
+            await loop.run_in_executor(
+                None, partial(_append_text, local_conf, peer_block)
+            )
         except Exception:
             logger.warning(
                 "failed to persist peer to host config — runtime/config desync possible",
@@ -245,7 +266,9 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
         config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
         safe_block = shlex.quote(peer_block)
         try:
-            await _docker_exec_shell(f"printf '%s' {safe_block} >> {shlex.quote(config_path)}")
+            await _docker_exec_shell(
+                f"printf '%s' {safe_block} >> {shlex.quote(config_path)}"
+            )
         except Exception:
             logger.warning(
                 "peer added to runtime but failed to persist to container config",
@@ -289,7 +312,9 @@ async def remove_peer_from_server(public_key: str) -> None:
             full_conf = await _docker_exec_safe(["cat", config_path])
             cleaned = _remove_peer_block(full_conf, public_key)
             safe_cleaned = shlex.quote(cleaned)
-            await _docker_exec_shell(f"printf '%s' {safe_cleaned} > {shlex.quote(config_path)}")
+            await _docker_exec_shell(
+                f"printf '%s' {safe_cleaned} > {shlex.quote(config_path)}"
+            )
         except Exception:
             logger.warning(
                 "failed to clean config file in container",
@@ -315,7 +340,10 @@ def _remove_peer_block(config_text: str, public_key: str) -> str:
                 skip = False
                 result.append(line)
             continue
-        if f"PublicKey = {public_key}" in line or f"PublicKey={public_key}" in line.replace(" ", ""):
+        if (
+            f"PublicKey = {public_key}" in line
+            or f"PublicKey={public_key}" in line.replace(" ", "")
+        ):
             while result and result[-1].strip().lower() in ("[peer]", ""):
                 result.pop()
             skip = True
@@ -378,7 +406,11 @@ async def is_container_running() -> bool:
     """Check if the AWG Docker container is running."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "docker", "inspect", "-f", "{{.State.Running}}", settings.awg_container_name,
+            "docker",
+            "inspect",
+            "-f",
+            "{{.State.Running}}",
+            settings.awg_container_name,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

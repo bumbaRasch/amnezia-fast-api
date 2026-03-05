@@ -21,14 +21,21 @@ async def test_expire_clients_once_expires_past_due(mock_wg, db_session_factory)
             vpn_ip="10.8.1.99",
             public_key="PUBKEY_EXPIRE_TEST_XXXXXXXXXXXXXX==",
             status=ClientStatus.active.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1),
+            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=1),
         )
         db.add(c)
         await db.commit()
 
     with (
-        patch("app.services.expiry.remove_peer_from_server", new_callable=AsyncMock) as mock_remove,
-        patch("app.services.expiry.delete_client_config_file", new_callable=AsyncMock, return_value=True) as mock_del,
+        patch(
+            "app.services.expiry.remove_peer_from_server", new_callable=AsyncMock
+        ) as mock_remove,
+        patch(
+            "app.services.expiry.delete_client_config_file",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_del,
         patch("app.services.expiry.async_session", db_session_factory),
     ):
         count = await expire_clients_once()
@@ -59,7 +66,8 @@ async def test_expire_clients_once_ignores_future(db_session_factory):
             vpn_ip="10.8.1.98",
             public_key="PUBKEY_FUTURE_TEST_XXXXXXXXXXXXXXX==",
             status=ClientStatus.active.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=24),
+            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            + datetime.timedelta(hours=24),
         )
         db.add(c)
         await db.commit()
@@ -84,8 +92,10 @@ async def test_expire_clients_once_ignores_already_revoked(db_session_factory):
             vpn_ip="10.8.1.97",
             public_key="PUBKEY_REVOKED_TEST_XXXXXXXXXXXXX==",
             status=ClientStatus.revoked.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1),
-            deactivated_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2),
+            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=1),
+            deactivated_at=datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=2),
         )
         db.add(c)
         await db.commit()

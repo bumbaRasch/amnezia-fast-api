@@ -47,10 +47,14 @@ class Settings(BaseSettings):
     @classmethod
     def _check_token(cls, v: SecretStr) -> SecretStr:
         raw = v.get_secret_value()
-        if raw in ("change-me", "CHANGE_ME_TO_A_LONG_RANDOM_STRING_AT_LEAST_32_CHARS", ""):
+        if raw in (
+            "change-me",
+            "CHANGE_ME_TO_A_LONG_RANDOM_STRING_AT_LEAST_32_CHARS",
+            "",
+        ):
             raise ValueError(
                 "API_BEARER_TOKEN must be set to a strong random value. "
-                "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+                'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
             )
         if len(raw) < 32:
             raise ValueError("API_BEARER_TOKEN must be at least 32 characters")
@@ -104,7 +108,9 @@ class Settings(BaseSettings):
     awg_h4: int = 1269349381
 
     # --- DB ---
-    database_url: str = "postgresql+asyncpg://amnezia_api:changeme@localhost:5432/amnezia"
+    database_url: str = (
+        "postgresql+asyncpg://amnezia_api:changeme@localhost:5432/amnezia"
+    )
     db_pool_size: int = 5
     db_max_overflow: int = 10
 

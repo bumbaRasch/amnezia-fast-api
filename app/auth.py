@@ -32,7 +32,9 @@ async def verify_token(
     if not token_match:
         client_ip = _get_client_ip(request)
         logger.warning("auth failure: invalid token", client_ip=client_ip)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token"
+        )
     return credentials.credentials
 
 
@@ -54,7 +56,9 @@ async def verify_ip(request: Request) -> str:
     client_ip = _get_client_ip(request)
     if settings.auth_ip_allowlist and client_ip not in settings.auth_ip_allowlist:
         logger.warning("auth failure: blocked IP", client_ip=client_ip)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="IP not allowed")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="IP not allowed"
+        )
     return client_ip
 
 

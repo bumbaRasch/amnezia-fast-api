@@ -9,7 +9,14 @@ from app.schemas import ClientIssueRequest
 
 
 def test_name_rejects_path_traversal():
-    for bad in ["../etc/passwd", "foo/bar", "a b", "-startswithdash", ".hidden", "a;cmd"]:
+    for bad in [
+        "../etc/passwd",
+        "foo/bar",
+        "a b",
+        "-startswithdash",
+        ".hidden",
+        "a;cmd",
+    ]:
         with pytest.raises(ValidationError):
             ClientIssueRequest(name=bad)
 

@@ -30,7 +30,9 @@ setup_logging(settings.log_level)
 logger = get_logger(__name__)
 
 # ── Rate limiter ──────────────────────────────────────────────────
-limiter = Limiter(key_func=get_remote_address, default_limits=[settings.rate_limit_default])
+limiter = Limiter(
+    key_func=get_remote_address, default_limits=[settings.rate_limit_default]
+)
 
 
 # ── Lifespan (replaces deprecated on_event) ──────────────────────
@@ -83,25 +85,34 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # ── Global exception handlers — never leak internals ─────────────
 
+
 @app.exception_handler(StarletteHTTPException)
-async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+async def http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
     """Pass through HTTP exceptions but strip any accidental detail leaks on 5xx."""
     if exc.status_code >= 500:
         logger.error("http error", status_code=exc.status_code, path=request.url.path)
-        return JSONResponse(status_code=exc.status_code, content={"detail": "Internal server error"})
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": "Internal server error"}
+        )
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
     """Return generic validation error — don't expose field names or internal schema."""
     logger.warning("validation error", path=request.url.path, errors=exc.errors())
     safe_errors = []
     for err in exc.errors():
-        safe_errors.append({
-            "field": ".".join(str(loc) for loc in err.get("loc", [])),
-            "message": err.get("msg", "Invalid value"),
-        })
+        safe_errors.append(
+            {
+                "field": ".".join(str(loc) for loc in err.get("loc", [])),
+                "message": err.get("msg", "Invalid value"),
+            }
+        )
     return JSONResponse(status_code=422, content={"detail": safe_errors})
 
 
@@ -110,6 +121,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     """Catch-all for unhandled exceptions — never expose stack traces."""
     logger.exception("unhandled exception", path=request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
 
 # ── Middleware stack (order matters: last added = first executed) ──
 
@@ -148,12 +160,16 @@ async def security_headers_middleware(request: Request, call_next) -> Response:
     response.headers["X-XSS-Protection"] = "0"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # SEC-2: strict Content-Security-Policy for an API (no HTML/scripts served)
-    response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; frame-ancestors 'none'"
+    )
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Request-ID"] = request_id
 
     # HSTS — only if behind TLS proxy
-    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Strict-Transport-Security"] = (
+        "max-age=31536000; includeSubDomains"
+    )
 
     return response
 
