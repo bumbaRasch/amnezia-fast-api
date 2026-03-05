@@ -21,7 +21,7 @@
 | Контейнер | Роль | Порт |
 |-----------|------|------|
 | `amnezia-awg` | WireGuard data-plane (обфусцированный AWG 2.0) | UDP `45173` |
-| `amnezia-api` | Provisioning control-plane (FastAPI + SQLite) | TCP `8000` |
+| `amnezia-api` | Provisioning control-plane (FastAPI + PostgreSQL) | TCP `8000` |
 | Caddy | HTTPS reverse proxy (не участвует в AWG) | TCP `443` |
 
 ## Сетевая модель
@@ -60,7 +60,7 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Brute-force | Bearer-token (≥32 chars) + IP allowlist + rate limiting |
 | Timing attack | `hmac.compare_digest` для сравнения токена |
 | Path traversal | Strict regex на имена + `Path.resolve()` + проверка prefix |
-| Race condition | `asyncio.Lock` на аллокацию IP |
+| Race condition | `pg_advisory_xact_lock` на аллокацию IP + `SELECT … FOR UPDATE` на revoke |
 | Information leakage | 5xx ошибки sanitized, validation errors cleaned, no stack traces |
 | Shell injection | Docker exec form (без shell), `shlex.quote` для validated-only data |
 | Container escape | Non-root user (UID 1001), read-only fs, `no-new-privileges`, tmpfs |
@@ -68,7 +68,7 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Leaked .conf | Файл удаляется при revoke/expire |
 
 ## Принципы надёжности (практика 2026)
-- Минимум зависимостей (11 Python packages).
+- Минимум зависимостей (14 Python packages).
 - Быстро ротировать endpoint/порт при деградации DPI.
 - Иметь 2-3 резервных порта/хоста в warm-standby.
 - Полный аудит лог (issue/revoke/expire) с IP записывающего.

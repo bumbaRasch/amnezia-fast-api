@@ -8,7 +8,7 @@
 ### Поток выдачи
 1. Бот (или оператор) вызывает `POST /api/v1/clients/issue`.
 2. API генерирует X25519 keypair + PSK (в памяти, Pure Python).
-3. Выделяется свободный IP из пула (с asyncio.Lock, без гонок).
+3. Выделяется свободный IP из пула (с `pg_advisory_xact_lock`, без гонок).
 4. Peer добавляется на сервер (`wg set` + запись в `awg0.conf`).
 5. `.conf` файл сохраняется в `clients/` (operational backup).
 6. В ответе: `config_text`, `vpn_link`, `qr_svg`, метаданные.

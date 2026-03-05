@@ -19,20 +19,25 @@ ssh xui-serv 'sudo ls -la /opt/amnezia/awg'
 cd /path/to/amnezia-fast-api
 cp .env.example .env
 
-# Сгенерировать токен:
+# Сгенерировать API-токен:
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 # Вставить в API_BEARER_TOKEN
+
+# Сгенерировать пароль PostgreSQL:
+openssl rand -hex 24  # → PG_PASSWORD
 
 # Указать GID docker сокета:
 stat -c '%g' /var/run/docker.sock  # → DOCKER_GID
 
 # Ограничить IP доступа (IP бота):
-# ALLOWED_IPS_CSV=5.255.111.122
+# AUTH_IP_ALLOWLIST_CSV=5.255.111.122
 ```
 
 ### 2. Запуск через Docker Compose
 ```bash
 docker compose up -d --build
+# PostgreSQL стартует первым (healthcheck),
+# затем API выполняет `alembic upgrade head` и стартует uvicorn
 ```
 
 ### 3. Проверка
@@ -47,20 +52,46 @@ curl -s http://localhost:8000/api/v1/health \
 ## docker-compose.yml (структура)
 ```yaml
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: amnezia-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d ${PG_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/run", "/tmp"]
+
   amnezia-api:
     build: .
     container_name: amnezia-api
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${API_HOST:-127.0.0.1}:${API_PORT:-8000}:${API_PORT:-8000}"
     env_file: .env
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /opt/amnezia/awg:/opt/amnezia/awg
-      - ./data:/app/data
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: ["/tmp"]
     group_add: ["${DOCKER_GID:-999}"]
+
+volumes:
+  pg_data:
 ```
 
 ## Ключевые переменные .env
@@ -68,13 +99,18 @@ services:
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
 | `API_BEARER_TOKEN` | **Обязательно.** Токен ≥32 символов | — |
-| `ALLOWED_IPS_CSV` | IP через запятую | _(пусто = все)_ |
+| `AUTH_IP_ALLOWLIST_CSV` | IP через запятую | _(пусто = все)_ |
 | `RATE_LIMIT_ISSUE` | Лимит issue | `10/minute` |
 | `RATE_LIMIT_BATCH` | Лимит batch | `3/minute` |
 | `EXPIRY_CHECK_INTERVAL` | Интервал проверки expiry (сек, 0 = офф) | `300` |
 | `AWG_ENDPOINT` | Внешний адрес:порт AWG | `wgde0.schenkencards.de:45173` |
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
-| `DATABASE_URL` | URL базы | `sqlite+aiosqlite:///./data/amnezia_api.db` |
+| `DATABASE_URL` | URL базы | `postgresql+asyncpg://...@postgres:5432/amnezia` |
+| `PG_USER` | Пользователь PostgreSQL | — |
+| `PG_PASSWORD` | Пароль PostgreSQL (`openssl rand -hex 24`) | — |
+| `PG_DB` | Имя базы данных | `amnezia` |
+| `DB_POOL_SIZE` | Размер connection pool | `5` |
+| `DB_MAX_OVERFLOW` | Доп. соединения под нагрузкой | `10` |
 | `LOG_LEVEL` | Уровень логов (`DEBUG` включает Swagger) | `INFO` |
 
 Полный список см. `.env.example`.
@@ -93,8 +129,9 @@ services:
 
 ## Точки правды (source of truth)
 - Серверный конфиг: `/opt/amnezia/awg/awg0.conf`
-- БД метаданных: `data/amnezia_api.db` (без секретов)
+- БД метаданных: PostgreSQL (без секретов, но с реестром клиентов + аудит)
 - Клиентские .conf: `/opt/amnezia/awg/clients/` (удаляются при revoke/expire)
+- Схема БД: Alembic миграции (`alembic/versions/`) — 3 версии
 - Реальные peer-сессии: `wg show` внутри контейнера
 
 ```bash

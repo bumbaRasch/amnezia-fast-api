@@ -10,11 +10,13 @@
 | Компонент | Детали |
 |-----------|--------|
 | **AWG контейнер** | `amnezia-awg` (`amneziavpn/amneziawg-go:latest`), UDP `:45173` |
-| **Provisioning API** | `amnezia-api` (FastAPI 0.115.6), TCP `:8000`, Docker Compose |
-| **БД** | SQLite (`data/amnezia_api.db`) — только метаданные, без секретов |
+| **Provisioning API** | `amnezia-api` (FastAPI 0.129.0, Python 3.14), TCP `:8000`, Docker Compose |
+| **БД** | PostgreSQL 17 (async via asyncpg) — только метаданные, без секретов |
 | **Конфиг сервера** | `/opt/amnezia/awg/awg0.conf` |
 | **Клиентские .conf** | `/opt/amnezia/awg/clients/` (удаляются при revoke/expire) |
 | **Caddy** | HTTPS reverse proxy (не участвует в UDP-пути AWG) |
+| **Alembic** | Миграции БД (3 версии: initial → indexes/FK → column renames) |
+| **CI/CD** | GitHub Actions: test + test-migrations + lint + docker (GHCR push) |
 | **wg-quick@wg0** | Отключён |
 
 ## Карта документов
@@ -36,7 +38,8 @@
 - Идемпотентность по `request_id`
 - Bearer-token + IP allowlist + rate limiting + security headers
 - Полный аудит лог всех операций
-- 40 тестов (unit + integration), все зелёные
+- 57 тестов (54 SQLite unit/integration + 3 Docker/PG migration), все зелёные
+- CI/CD pipeline (GitHub Actions): lint, test, migration test, Docker build
 
 ## Цели этого playbook
 - Стабильная работа в условиях РФ-сетей в 2026

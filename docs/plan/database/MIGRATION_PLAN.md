@@ -1,7 +1,8 @@
 # PostgreSQL Migration Plan
 
-## Статус: ПЛАН  
-## Дата: 2026-03-05
+## Статус: ✅ ВЫПОЛНЕНО  
+## Дата плана: 2026-03-05  
+## Дата завершения: 2026-03-06
 
 ---
 
@@ -23,9 +24,9 @@
 ### 2.1 Новые зависимости
 
 ```
-# requirements.txt — добавить:
-asyncpg==0.30.0          # async PostgreSQL driver
-alembic==1.14.1          # schema migrations
+# requirements.txt — добавлено:
+asyncpg==0.31.0          # async PostgreSQL driver
+alembic==1.18.3          # schema migrations
 ```
 
 `aiosqlite` остаётся — для тестов (in-memory SQLite).
@@ -36,7 +37,7 @@ alembic==1.14.1          # schema migrations
 # docker-compose.yml — новый сервис:
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:17-alpine
     container_name: amnezia-pg
     restart: unless-stopped
     environment:
@@ -285,7 +286,7 @@ async with engine.begin() as conn:
 
 ## 5. Тесты
 
-**Тесты НЕ трогаем.** Они продолжают использовать in-memory SQLite:
+**Unit-тесты** продолжают использовать in-memory SQLite (54 теста):
 ```python
 # conftest.py — без изменений:
 TEST_DB_URL = "sqlite+aiosqlite://"
@@ -295,25 +296,32 @@ engine_test = create_async_engine(TEST_DB_URL, ...)
 Причины:
 - SQLite in-memory = мгновенный запуск, нет внешних зависимостей
 - Все ORM-конструкции совместимы с обоими драйверами
-- PostgreSQL-специфичные вещи тестируем интеграционно на CI (отдельный этап)
+
+**Migration-тесты** (3 теста) работают с реальным PostgreSQL 16 через Docker:
+- `test_upgrade_downgrade_cycle` — полный цикл upgrade/downgrade/re-upgrade
+- `test_schema_matches_orm_after_upgrade` — `compare_metadata()` vs ORM
+- `test_current_head_matches_alembic_history` — `alembic current` содержит `head`
+
+Запуск: `pytest tests/ -m docker` (требует Docker).  
+CI: отдельный job `test-migrations` с PostgreSQL 16-alpine service.
 
 ---
 
 ## 6. Порядок выполнения
 
 ```
-Шаг   Действие                               Файлы
-─────────────────────────────────────────────────────────────
- 1    requirements.txt: +asyncpg, +alembic    requirements.txt
- 2    config.py: +db_pool_size/overflow        app/config.py
- 3    database.py: pool kwargs для PG          app/database.py
- 4    .env.example: PG vars                    .env.example
- 5    docker-compose.yml: +postgres сервис     docker-compose.yml
- 6    alembic init + async env.py              alembic/
- 7    Первая миграция --autogenerate           alembic/versions/
- 8    main.py: убрать create_all               app/main.py
- 9    Dockerfile: +alembic в image             Dockerfile
-10    Прогон тестов (40/40 SQLite)             —
+Шаг   Действие                               Файлы                      Статус
+───────────────────────────────────────────────────────────────────────────
+ 1    requirements.txt: +asyncpg, +alembic    requirements.txt        ✅
+ 2    config.py: +db_pool_size/overflow        app/config.py           ✅
+ 3    database.py: pool kwargs для PG          app/database.py         ✅
+ 4    .env.example: PG vars                    .env.example            ✅
+ 5    docker-compose.yml: +postgres сервис     docker-compose.yml      ✅
+ 6    alembic init + async env.py              alembic/                ✅
+ 7    3 миграции --autogenerate             alembic/versions/       ✅
+ 8    main.py: убрать create_all               app/main.py             ✅
+ 9    Dockerfile: +alembic в image              Dockerfile              ✅
+10    Прогон тестов (57/57)                  —                       ✅
 ```
 
 ---

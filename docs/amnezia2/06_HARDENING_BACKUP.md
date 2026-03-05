@@ -17,7 +17,7 @@
 | **No privileges** | `security_opt: no-new-privileges:true` |
 | **Docker socket** | Монтируется `:ro` (только чтение) |
 | **Bearer-token** | ≥32 символов, SecretStr, hmac.compare_digest |
-| **IP allowlist** | `ALLOWED_IPS_CSV` — ограничить до IP бота |
+| **IP allowlist** | `AUTH_IP_ALLOWLIST_CSV` — ограничить до IP бота |
 | **Rate limiting** | slowapi — 10/min issue, 3/min batch, 60/min default |
 | **Security headers** | X-Content-Type-Options, X-Frame-Options, HSTS, Cache-Control: no-store |
 | **No Swagger in prod** | `/docs`, `/redoc`, `/openapi.json` скрыты при `LOG_LEVEL != DEBUG` |
@@ -42,10 +42,11 @@
 Обязательно сохранять:
 - `/opt/amnezia/awg/awg0.conf` — серверный конфиг + все peers
 - `/opt/amnezia/awg/clients/` — клиентские .conf (если ещё не revoked)
-- `data/amnezia_api.db` — БД метаданных (без секретов, но с реестром клиентов)
+- PostgreSQL дамп — БД метаданных (без секретов, но с реестром клиентов)
 - `/opt/amnezia/awg/*.key` — серверные ключи
 
 ```bash
+# AWG конфиг + ключи
 ssh xui-serv '
   sudo tar czf /root/amnezia-awg-backup-$(date +%F-%H%M%S).tgz \
     /opt/amnezia/awg/awg0.conf \
@@ -54,14 +55,21 @@ ssh xui-serv '
     /opt/amnezia/awg/wireguard_server_public_key.key
 '
 
-# БД API (отдельно)
-ssh xui-serv 'cp /path/to/amnezia-fast-api/data/amnezia_api.db /root/amnezia_api.db.bak.$(date +%F)'
+# PostgreSQL дамп
+ssh xui-serv 'cd /path/to/amnezia-fast-api && \
+  docker compose exec -T postgres pg_dump -U $PG_USER $PG_DB \
+  > /root/amnezia_pg_backup_$(date +%F).sql'
 ```
 
 ## Восстановление
 1. Поднять чистый сервер и установить Docker + Docker Compose.
 2. Восстановить backup в `/opt/amnezia/awg`.
 3. Запустить `start.sh` для AWG контейнера.
-4. Задеплоить API (`docker compose up -d --build`).
-5. Восстановить `amnezia_api.db` в `data/`.
-6. Проверить `wg show` + API health + handshake тестовым клиентом.
+4. Задеплоить API (`docker compose up -d --build`) — поднимет и PostgreSQL.
+5. Применить миграции (выполняется автоматически при старте: `alembic upgrade head`).
+6. Восстановить дамп PostgreSQL:
+   ```bash
+   cat /root/amnezia_pg_backup_YYYY-MM-DD.sql | \
+     docker compose exec -T postgres psql -U $PG_USER $PG_DB
+   ```
+7. Проверить `wg show` + API health + handshake тестовым клиентом.

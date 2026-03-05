@@ -95,12 +95,34 @@ ssh xui-serv '
 cd /path/to/amnezia-fast-api
 git pull
 docker compose up -d --build
+# Dockerfile CMD выполняет `alembic upgrade head` перед стартом uvicorn
+# При необходимости можно применить миграции вручную:
+# docker compose exec amnezia-api alembic upgrade head
 ```
 
 ## Контроль конфигурации
-- Перед правками: backup `awg0.conf` и `data/amnezia_api.db`.
+- Перед правками: backup `awg0.conf` и PostgreSQL (см. ниже).
 - После правок: перезапуск и проверка health + handshake.
 
 ```bash
+# Backup AWG конфига
 ssh xui-serv 'sudo cp /opt/amnezia/awg/awg0.conf /opt/amnezia/awg/awg0.conf.bak.$(date +%F-%H%M%S)'
+
+# Backup PostgreSQL
+ssh xui-serv 'cd /path/to/amnezia-fast-api && docker compose exec -T postgres pg_dump -U $PG_USER $PG_DB > /root/amnezia_pg_backup_$(date +%F).sql'
+```
+
+## Управление БД (Alembic)
+```bash
+# Посмотреть текущую версию схемы
+docker compose exec amnezia-api alembic current
+
+# Посмотреть историю миграций
+docker compose exec amnezia-api alembic history
+
+# Применить миграции до последней версии
+docker compose exec amnezia-api alembic upgrade head
+
+# Откатить последнюю миграцию
+docker compose exec amnezia-api alembic downgrade -1
 ```
