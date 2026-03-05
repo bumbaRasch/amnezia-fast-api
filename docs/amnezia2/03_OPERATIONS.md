@@ -1,0 +1,106 @@
+# 03 Operations Runbook
+
+## Ежедневный чек (2-3 минуты)
+
+### 1. Health-check API
+```bash
+curl -s http://localhost:8000/api/v1/health \
+  -H "Authorization: Bearer $TOKEN" | jq .
+```
+Ожидаем: `"status": "ok"`, `"container_running": true`.
+
+### 2. Контейнеры живы
+```bash
+ssh xui-serv 'sudo docker ps --filter name=amnezia-awg --filter name=amnezia-api'
+```
+
+### 3. Handshake
+```bash
+ssh xui-serv 'sudo docker exec amnezia-awg wg show | sed -n "1,120p"'
+```
+
+### 4. Логи без всплесков ошибок
+```bash
+ssh xui-serv 'sudo docker logs --since=30m amnezia-awg | tail -n 120'
+ssh xui-serv 'cd /path/to/amnezia-fast-api && docker compose logs --since=30m amnezia-api | tail -n 120'
+```
+
+## Еженедельный чек
+- Проверка свободного пула адресов (`free_ips` в health-check).
+- Проверка аудит лога на подозрительные операции:
+  ```bash
+  curl -s "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
+    -H "Authorization: Bearer $TOKEN" | jq '.items[] | {action, client_name, created_at}'
+  ```
+- Проверка expired клиентов (фоновая задача должна отработать автоматически).
+- Проверка обновлений образа AmneziaWG в тестовом окне.
+
+## Операции через API
+
+### Выдача клиента
+```bash
+curl -X POST http://localhost:8000/api/v1/clients/issue \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "user-alice", "user_id": "tg_123456"}'
+```
+
+### Выдача с сроком действия
+```bash
+curl -X POST http://localhost:8000/api/v1/clients/issue \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "trial-user", "expires_at": "2026-04-01T00:00:00Z"}'
+```
+
+### Ревокация
+```bash
+curl -X POST http://localhost:8000/api/v1/clients/5/revoke \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "ключ скомпрометирован"}'
+```
+При ревокации автоматически:
+- Удаляется peer из сервера (best-effort)
+- Удаляется .conf файл с приватным ключом
+- Запись в аудит лог
+
+### Массовая выдача
+```bash
+curl -X POST http://localhost:8000/api/v1/clients/batch-issue \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"clients": [{"name": "u-01"}, {"name": "u-02"}, {"name": "u-03"}]}'
+```
+
+### Список активных клиентов
+```bash
+curl -s "http://localhost:8000/api/v1/clients?status=active" \
+  -H "Authorization: Bearer $TOKEN" | jq '.[].name'
+```
+
+## Обновление AWG контейнера
+```bash
+ssh xui-serv '
+  set -e
+  sudo docker pull amneziavpn/amneziawg-go:latest
+  sudo docker stop amnezia-awg
+  sudo docker rm amnezia-awg
+  sudo /opt/amnezia/awg/start.sh
+'
+```
+
+## Обновление API
+```bash
+cd /path/to/amnezia-fast-api
+git pull
+docker compose up -d --build
+```
+
+## Контроль конфигурации
+- Перед правками: backup `awg0.conf` и `data/amnezia_api.db`.
+- После правок: перезапуск и проверка health + handshake.
+
+```bash
+ssh xui-serv 'sudo cp /opt/amnezia/awg/awg0.conf /opt/amnezia/awg/awg0.conf.bak.$(date +%F-%H%M%S)'
+```

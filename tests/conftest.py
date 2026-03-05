@@ -1,0 +1,132 @@
+"""Shared fixtures for the AmneziaWG Provisioning API test suite.
+
+conftest.py is auto-discovered by pytest and makes every fixture defined
+here available to all test modules in this directory (no imports needed).
+See: https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py
+"""
+
+from __future__ import annotations
+
+import os
+
+# ── Override env BEFORE importing app code (SecretStr validation) ──
+os.environ["API_BEARER_TOKEN"] = "test-token-that-is-definitely-longer-than-32-chars"
+os.environ["ALLOWED_IPS_CSV"] = ""  # allow all for tests
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"  # in-memory
+os.environ["RATE_LIMIT_ISSUE"] = "9999/minute"  # disable rate limits in tests
+os.environ["RATE_LIMIT_BATCH"] = "9999/minute"
+os.environ["RATE_LIMIT_DEFAULT"] = "9999/minute"
+os.environ["EXPIRY_CHECK_INTERVAL"] = "0"  # disable background expiry task in tests
+
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.config import settings
+from app.database import Base, get_db
+from app.main import app
+
+# ── In-memory SQLite for tests ────────────────────────────────────
+
+TEST_DB_URL = "sqlite+aiosqlite://"
+
+engine_test = create_async_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
+async_session_test = async_sessionmaker(engine_test, class_=AsyncSession, expire_on_commit=False)
+
+
+async def override_get_db():
+    async with async_session_test() as session:
+        yield session
+
+
+app.dependency_overrides[get_db] = override_get_db
+
+HEADERS = {"Authorization": f"Bearer {settings.api_bearer_token.get_secret_value()}"}
+
+# ── DB lifecycle (autouse — runs for every test) ──────────────────
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def setup_db():
+    """Create tables before each test, drop after."""
+    async with engine_test.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+    async with engine_test.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+
+
+# ── HTTP client ───────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def client():
+    """Async HTTP client wired to the FastAPI app via ASGI transport."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+
+# ── WG mock helpers ───────────────────────────────────────────────
+
+
+def _sequential_ips():
+    """Generator-based side_effect for allocate_ip returning sequential IPs."""
+    counter = 3  # start after .1 (server) and .2 (existing peer)
+
+    async def _next(existing_used=None):
+        nonlocal counter
+        ip = f"10.8.1.{counter}"
+        counter += 1
+        return ip
+
+    return _next
+
+
+def _wg_mocks():
+    """Return a dict of patches for all Docker/filesystem calls in wg module."""
+    return {
+        "allocate_ip": patch(
+            "app.routers.clients.allocate_ip",
+            new_callable=AsyncMock,
+            side_effect=_sequential_ips(),
+        ),
+        "get_server_public_key": patch(
+            "app.routers.clients.get_server_public_key",
+            new_callable=AsyncMock,
+            return_value="MOCK_SERVER_PUB_KEY_BASE64_AAAAAAAAAAAAA=",
+        ),
+        "add_peer_to_server": patch(
+            "app.routers.clients.add_peer_to_server",
+            new_callable=AsyncMock,
+        ),
+        "save_client_config_file": patch(
+            "app.routers.clients.save_client_config_file",
+            new_callable=AsyncMock,
+            return_value=Path("/tmp/fake.conf"),
+        ),
+        "remove_peer_from_server": patch(
+            "app.routers.clients.remove_peer_from_server",
+            new_callable=AsyncMock,
+        ),
+        "delete_client_config_file": patch(
+            "app.routers.clients.delete_client_config_file",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+    }
+
+
+@pytest_asyncio.fixture
+def mock_wg():
+    """Patch all wg Docker/filesystem calls for integration tests."""
+    patches = _wg_mocks()
+    mocks = {}
+    for name, p in patches.items():
+        mocks[name] = p.start()
+    yield mocks
+    for p in patches.values():
+        p.stop()

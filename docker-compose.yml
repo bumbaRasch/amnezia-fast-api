@@ -1,0 +1,54 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: amnezia-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:-amnezia_api}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD is required}
+      POSTGRES_DB: ${PG_DB:-amnezia}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-amnezia_api} -d ${PG_DB:-amnezia}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    networks:
+      - default
+
+  amnezia-api:
+    build: .
+    container_name: amnezia-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${API_HOST:-127.0.0.1}:${API_PORT:-8000}:${API_PORT:-8000}"
+    env_file:
+      - .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Mount AWG config dir for direct file access
+      - /opt/amnezia/awg:/opt/amnezia/awg
+    group_add:
+      - "${DOCKER_GID:-999}"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - default
+
+volumes:
+  pg_data:

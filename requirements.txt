@@ -1,0 +1,13 @@
+fastapi[standard]==0.115.6
+uvicorn[standard]==0.34.0
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.1
+aiosqlite==0.20.0
+pydantic==2.10.4
+pydantic-settings==2.7.1
+python-multipart==0.0.20
+cryptography==44.0.0
+qrcode[pil]==8.0
+httpx==0.28.1
+slowapi==0.1.9
