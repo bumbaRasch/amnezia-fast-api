@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -180,3 +181,17 @@ from app.routers import audit, clients, health  # noqa: E402
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(clients.router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
+
+# ── Prometheus metrics (/metrics, unauthenticated for scraper) ───
+if settings.enable_metrics:
+    instrumentator = Instrumentator(
+        should_group_status_codes=False,
+        should_ignore_untemplated=True,
+        should_instrument_requests_inprogress=True,
+        excluded_handlers=["/metrics", "/docs", "/redoc", "/openapi.json"],
+        inprogress_name="http_requests_inprogress",
+        inprogress_labels=True,
+    )
+    instrumentator.instrument(app).expose(
+        app, include_in_schema=False, should_gzip=True
+    )

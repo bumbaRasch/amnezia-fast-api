@@ -117,5 +117,8 @@ class Settings(BaseSettings):
     # --- Logging ---
     log_level: str = "INFO"
 
+    # --- Metrics ---
+    enable_metrics: bool = True
+
 
 settings = Settings()
