@@ -2,7 +2,7 @@
 
 ## Что реализовано (v1.0.0)
 
-Provisioning API полностью готов и покрыт тестами (57/57):
+Provisioning API полностью готов и покрыт тестами (65/65):
 
 | Возможность | Статус |
 |-------------|--------|
@@ -30,8 +30,9 @@ Provisioning API полностью готов и покрыт тестами (5
 | **`pg_advisory_xact_lock`** для аллокации IP | ✅ |
 | **`SELECT … FOR UPDATE`** для revoke | ✅ |
 | **CI/CD pipeline** (GitHub Actions: test + migrations + lint + docker) | ✅ |
-| **57 тестов** (54 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
-| **Prometheus `/metrics`** (auth-protected, `prometheus-fastapi-instrumentator`) | ✅ |
+| **Prometheus `/metrics`** (auth-protected, 7 кастомных бизнес-метрик) | ✅ |
+| **Кастомные Prometheus gauges** (IP pool capacity, clients by status) | ✅ |
+| **65 тестов** (62 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
 
 ## Текущий поток выдачи
 1. Бот валидирует пользователя/лимиты.
@@ -44,7 +45,7 @@ Provisioning API полностью готов и покрыт тестами (5
 
 ### Ближайшие
 - [ ] Telegram-бот: интеграция с API (issue/revoke по команде)
-- [ ] Alerting: уведомление при `free_ips < 10` или `container_running = false`
+- [ ] Alerting rules: развернуть Prometheus + Alertmanager с правилами из `05_MONITORING_ANTI_BLOCK.md`
 
 ### Средняя перспектива
 - [ ] mTLS между ботом и API

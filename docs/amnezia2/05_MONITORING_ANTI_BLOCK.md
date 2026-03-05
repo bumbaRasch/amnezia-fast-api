@@ -23,12 +23,12 @@
 ## Prometheus метрики (`/metrics`)
 
 API предоставляет эндпоинт `/metrics` (Prometheus exposition format) с помощью
-`prometheus-fastapi-instrumentator`. Эндпоинт **защищён Bearer-токеном** — тот же
-`API_BEARER_TOKEN`, что и для остальных эндпоинтов.
+`prometheus-fastapi-instrumentator` + кастомных бизнес-метрик (`app/metrics.py`).
+Эндпоинт **защищён Bearer-токеном** — тот же `API_BEARER_TOKEN`, что и для остальных эндпоинтов.
 
 **Включение / выключение:** переменная `ENABLE_METRICS=true|false` (по умолчанию `true`).
 
-### Доступные метрики (из коробки)
+### Стандартные HTTP-метрики (из коробки)
 | Метрика | Тип | Описание |
 |---------|-----|----------|
 | `http_requests_total` | counter | Общее число запросов (method, handler, status) |
@@ -37,6 +37,74 @@ API предоставляет эндпоинт `/metrics` (Prometheus expositio
 
 Эндпоинты `/metrics`, `/docs`, `/redoc`, `/openapi.json` **исключены** из инструментирования
 (не создают рекурсивных метрик).
+
+### Кастомные бизнес-метрики (`app/metrics.py`)
+
+#### Counters (инкрементируются в момент события)
+| Метрика | Описание | Где инкрементируется |
+|---------|----------|---------------------|
+| `vpn_clients_issued_total` | Всего выданных клиентов | `issue_client`, `batch_issue_clients` |
+| `vpn_clients_revoked_total` | Всего ревокированных клиентов | `revoke_client` |
+| `vpn_clients_expired_total` | Всего автоматически expired клиентов | `expire_clients_once` |
+
+#### Gauges (обновляются фоновой задачей каждые 30 сек)
+| Метрика | Labels | Описание |
+|---------|--------|----------|
+| `vpn_clients_active` | — | Текущее число active клиентов (legacy, backward compat) |
+| `vpn_clients{status="active\|revoked\|expired"}` | `status` | Число клиентов по статусу (preferred для дашбордов) |
+| `vpn_ip_pool_total` | — | Всего usable IP-адресов в подсети (без network, broadcast, gateway) |
+| `vpn_ip_pool_available` | — | Свободных IP-адресов в подсети |
+
+Фоновая задача `gauge_updater_loop(interval=30)` выполняет единственный `GROUP BY` запрос
+к PostgreSQL и обновляет все gauge-значения. Запускается автоматически при `enable_metrics=True`
+в lifespan `app/main.py`.
+
+### Полезные PromQL-запросы
+
+```promql
+# Процент использования IP-пула
+1 - (vpn_ip_pool_available / vpn_ip_pool_total)
+
+# Скорость выдачи клиентов (в час)
+rate(vpn_clients_issued_total[1h]) * 3600
+
+# Соотношение revoke к issue
+rate(vpn_clients_revoked_total[1h]) / rate(vpn_clients_issued_total[1h])
+
+# Когда закончится пул (экстраполяция, в часах)
+vpn_ip_pool_available / (rate(vpn_clients_issued_total[24h]) - rate(vpn_clients_revoked_total[24h]))
+```
+
+### Рекомендуемые alerting rules
+
+```yaml
+groups:
+  - name: amnezia-vpn
+    rules:
+      - alert: VpnIpPoolLow
+        expr: vpn_ip_pool_available < 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "VPN IP pool running low ({{ $value }} IPs left)"
+
+      - alert: VpnIpPoolCritical
+        expr: vpn_ip_pool_available < 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "VPN IP pool nearly exhausted ({{ $value }} IPs left)"
+
+      - alert: VpnHighExpireRate
+        expr: rate(vpn_clients_expired_total[1h]) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High client expiration rate ({{ $value }}/s)"
+```
 
 ### Конфигурация Prometheus scraper
 ```yaml
@@ -55,8 +123,13 @@ scrape_configs:
 
 ### Быстрая проверка
 ```bash
+# Все метрики
 curl -s http://localhost:8000/metrics \
-  -H "Authorization: Bearer $TOKEN" | head -20
+  -H "Authorization: Bearer $TOKEN" | head -40
+
+# Только бизнес-метрики
+curl -s http://localhost:8000/metrics \
+  -H "Authorization: Bearer $TOKEN" | grep "^vpn_"
 ```
 
 ## Минимальный оперативный мониторинг

@@ -68,7 +68,7 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Container escape | Non-root user (UID 1001), read-only fs, `no-new-privileges`, tmpfs |
 | Expired clients | Background expiry checker (каждые `EXPIRY_CHECK_INTERVAL` сек) |
 | Leaked .conf | Файл удаляется при revoke/expire |
-| Observability | Prometheus metrics (`/metrics`) с Bearer-auth, request histograms |
+| Observability | Prometheus `/metrics` с Bearer-auth: 3 HTTP-метрики + 7 бизнес-метрик (counters + gauges + IP pool capacity) |
 
 ## Принципы надёжности (практика 2026)
 - Минимум зависимостей (15 Python packages).

@@ -17,7 +17,7 @@
 | **Caddy** | HTTPS reverse proxy (не участвует в UDP-пути AWG) |
 | **Alembic** | Миграции БД (3 версии: initial → indexes/FK → column renames) |
 | **CI/CD** | GitHub Actions: test + test-migrations + lint + docker (GHCR push) |
-| **Prometheus** | `/metrics` эндпоинт (Bearer auth), `prometheus-fastapi-instrumentator` |
+| **Prometheus** | `/metrics` эндпоинт (Bearer auth), 7 кастомных бизнес-метрик + стандартные HTTP |
 | **wg-quick@wg0** | Отключён |
 
 ## Карта документов
@@ -40,7 +40,7 @@
 - Bearer-token + IP allowlist + rate limiting + security headers
 - Prometheus `/metrics` (auth-protected, вкл./выкл. через `ENABLE_METRICS`)
 - Полный аудит лог всех операций
-- 57 тестов (54 SQLite unit/integration + 3 Docker/PG migration), все зелёные
+- 65 тестов (62 SQLite unit/integration + 3 Docker/PG migration), все зелёные
 - CI/CD pipeline (GitHub Actions): lint, test, migration test, Docker build
 
 ## Цели этого playbook

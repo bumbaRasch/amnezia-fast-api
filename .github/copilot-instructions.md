@@ -19,6 +19,8 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 | Module | Responsibility |
 |---|---|
 | `app/routers/clients.py` | Issue, revoke, list, batch-issue endpoints. Contains `_allocate_ip_from_db()` and `_issue_one()` |
+| `app/routers/health.py` | Health-check endpoint: API + DB connectivity + AWG container status |
+| `app/routers/audit.py` | Paginated audit log endpoint |
 | `app/wg.py` | WireGuard config generation, Docker interaction, peer add/remove, file I/O. All shell calls use exec form or `shlex.quote` |
 | `app/crypto.py` | Pure-Python X25519 keypair + PSK generation (no `wg` binary needed) |
 | `app/services/expiry.py` | Background task: auto-expire clients past `expires_at` |
@@ -26,6 +28,10 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 | `app/logging_config.py` | structlog + `ProcessorFormatter` for unified JSON logging (structlog + foreign stdlib) |
 | `app/schemas.py` | Pydantic v2 models. Uses `ConfigDict(from_attributes=True)` for ORM mapping |
 | `app/models.py` | SQLAlchemy 2.0 async ORM. `Client` + `AuditLog`. Status is `String(16)` + CHECK constraint (not PG ENUM) |
+| `app/config.py` | pydantic-settings `Settings` class. All env vars, validators, computed fields |
+| `app/metrics.py` | Custom Prometheus business metrics: 3 counters + 4 gauges + background refresh loop |
+| `app/qr.py` | QR code SVG generation for client configs |
+| `app/vpn_link.py` | `vpn://` deep-link encoding/decoding for mobile apps |
 
 ## Conventions & patterns
 
@@ -42,7 +48,7 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 ## Testing
 
 ```bash
-python -m pytest tests/ -v --tb=short    # 42 tests, ~1.2s
+python -m pytest tests/ -v --tb=short    # 62 tests (non-Docker), ~2s
 ```
 
 - **In-memory SQLite** (`sqlite+aiosqlite://`) via `conftest.py` — no Docker/PG needed for tests
@@ -66,3 +72,4 @@ python -m pytest tests/ -v --tb=short    # 42 tests, ~1.2s
 - **Never dual-write** config to both host file and container — pick one canonical source
 - **Never use** `HTTPException` for success responses — use `JSONResponse`
 - **Never use** `logging.getLogger` — use `get_logger()` from `app.logging_config`
+- **Never import** `prometheus_client` directly in routers — use symbols from `app.metrics`

@@ -96,25 +96,67 @@ volumes:
 
 ## Ключевые переменные .env
 
+### Обязательные
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
 | `API_BEARER_TOKEN` | **Обязательно.** Токен ≥32 символов | — |
-| `AUTH_IP_ALLOWLIST_CSV` | IP через запятую | _(пусто = все)_ |
-| `RATE_LIMIT_ISSUE` | Лимит issue | `10/minute` |
-| `RATE_LIMIT_BATCH` | Лимит batch | `3/minute` |
-| `EXPIRY_CHECK_INTERVAL` | Интервал проверки expiry (сек, 0 = офф) | `300` |
-| `AWG_ENDPOINT` | Внешний адрес:порт AWG | `wgde0.schenkencards.de:45173` |
-| `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
-| `DATABASE_URL` | URL базы | `postgresql+asyncpg://...@postgres:5432/amnezia` |
 | `PG_USER` | Пользователь PostgreSQL | — |
 | `PG_PASSWORD` | Пароль PostgreSQL (`openssl rand -hex 24`) | — |
 | `PG_DB` | Имя базы данных | `amnezia` |
+| `DATABASE_URL` | URL базы | `postgresql+asyncpg://...@postgres:5432/amnezia` |
+
+### Auth & Security
+| Переменная | Описание | По умолчанию |
+|------------|----------|--------------|
+| `AUTH_IP_ALLOWLIST_CSV` | IP через запятую | _(пусто = все)_ |
+| `RATE_LIMIT_ISSUE` | Лимит issue | `10/minute` |
+| `RATE_LIMIT_BATCH` | Лимит batch | `3/minute` |
+| `RATE_LIMIT_DEFAULT` | Лимит по умолчанию | `60/minute` |
+
+### Сеть & AWG
+| Переменная | Описание | По умолчанию |
+|------------|----------|--------------|
+| `AWG_ENDPOINT` | Внешний адрес:порт AWG | `wgde0.schenkencards.de:45173` |
+| `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
+| `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg` |
+| `AWG_CONFIG_PATH` | Путь к серверному конфигу | `/opt/amnezia/awg/awg0.conf` |
+| `AWG_CLIENTS_DIR` | Каталог клиентских .conf | `/opt/amnezia/awg/clients` |
+| `AWG_INTERFACE` | Имя WG-интерфейса | `awg0` |
+| `AWG_DNS` | DNS для клиентов | `1.1.1.1` |
+| `AWG_SERVER_LISTEN_PORT` | Listen port | `45173` |
+
+### AWG-обфускация
+| Переменная | Описание | По умолчанию |
+|------------|----------|--------------|
+| `AWG_JC` | Junk packet count | `4` |
+| `AWG_JMIN` | Junk packet min size | `40` |
+| `AWG_JMAX` | Junk packet max size | `70` |
+| `AWG_S1` | Init packet junk size | `55` |
+| `AWG_S2` | Response packet junk size | `24` |
+| `AWG_H1`–`AWG_H4` | Header obfuscation hashes | _(см. .env.example)_ |
+
+### API Server & Middleware
+| Переменная | Описание | По умолчанию |
+|------------|----------|--------------|
+| `API_HOST` | Bind address | `127.0.0.1` |
+| `API_PORT` | Port | `8000` |
+| `API_CORS_ORIGINS_CSV` | CORS origins (CSV) | _(пусто)_ |
+| `API_TRUSTED_HOSTS_CSV` | Trusted hosts (CSV) | `*` |
+
+### Database
+| Переменная | Описание | По умолчанию |
+|------------|----------|--------------|
 | `DB_POOL_SIZE` | Размер connection pool | `5` |
 | `DB_MAX_OVERFLOW` | Доп. соединения под нагрузкой | `10` |
+
+### Operations
+| Переменная | Описание | По умолчанию |
+|------------|----------|--------------|
+| `EXPIRY_CHECK_INTERVAL` | Интервал проверки expiry (сек, 0 = офф) | `300` |
 | `LOG_LEVEL` | Уровень логов (`DEBUG` включает Swagger) | `INFO` |
 | `ENABLE_METRICS` | Включить Prometheus `/metrics` | `true` |
 
-Полный список см. `.env.example`.
+Полный список переменных: `app/config.py` → class `Settings`.
 
 ## API Endpoints (v1)
 

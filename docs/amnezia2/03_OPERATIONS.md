@@ -27,6 +27,11 @@ ssh xui-serv 'cd /path/to/amnezia-fast-api && docker compose logs --since=30m am
 
 ## Еженедельный чек
 - Проверка свободного пула адресов (`free_ips` в health-check).
+- Проверка Prometheus бизнес-метрик (IP pool capacity, клиенты по статусам):
+  ```bash
+  curl -s http://localhost:8000/metrics \
+    -H "Authorization: Bearer $TOKEN" | grep "^vpn_"
+  ```
 - Проверка аудит лога на подозрительные операции:
   ```bash
   curl -s "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
