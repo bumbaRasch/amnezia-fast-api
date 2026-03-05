@@ -37,6 +37,7 @@ jobs:
           --ignore=tests/test_alembic_migrations.py
           --cov=app --cov-report=term-missing --cov-report=xml
         env:
+          PYTHONPATH: .
           API_BEARER_TOKEN: ci-token-that-is-definitely-longer-than-32-chars
           DATABASE_URL: "sqlite+aiosqlite://"
 
@@ -82,24 +83,28 @@ jobs:
 
       - name: Alembic upgrade head
         env:
+          PYTHONPATH: .
           DATABASE_URL: "postgresql+asyncpg://test:test@localhost:35432/test"
           API_BEARER_TOKEN: ci-token-that-is-definitely-longer-than-32-chars
         run: python -m alembic upgrade head
 
       - name: Alembic downgrade base
         env:
+          PYTHONPATH: .
           DATABASE_URL: "postgresql+asyncpg://test:test@localhost:35432/test"
           API_BEARER_TOKEN: ci-token-that-is-definitely-longer-than-32-chars
         run: python -m alembic downgrade base
 
       - name: Alembic re-upgrade head
         env:
+          PYTHONPATH: .
           DATABASE_URL: "postgresql+asyncpg://test:test@localhost:35432/test"
           API_BEARER_TOKEN: ci-token-that-is-definitely-longer-than-32-chars
         run: python -m alembic upgrade head
 
       - name: Check for migration drift
         env:
+          PYTHONPATH: .
           DATABASE_URL: "postgresql+asyncpg://test:test@localhost:35432/test"
           API_BEARER_TOKEN: ci-token-that-is-definitely-longer-than-32-chars
         run: python -m alembic check
