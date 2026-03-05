@@ -46,7 +46,7 @@ curl -s http://localhost:8000/api/v1/health \
   -H "Authorization: Bearer YOUR_TOKEN" | jq .
 
 # Ожидаем:
-# {"status": "ok", "container_running": true, "active_peers": N, "free_ips": M, "version": "1.0.0"}
+# {"status": "ok", "db_ok": true, "container_running": true, "active_peers": N, "free_ips": M, "version": "1.0.0"}
 ```
 
 ## docker-compose.yml (структура)
@@ -112,6 +112,7 @@ volumes:
 | `DB_POOL_SIZE` | Размер connection pool | `5` |
 | `DB_MAX_OVERFLOW` | Доп. соединения под нагрузкой | `10` |
 | `LOG_LEVEL` | Уровень логов (`DEBUG` включает Swagger) | `INFO` |
+| `ENABLE_METRICS` | Включить Prometheus `/metrics` | `true` |
 
 Полный список см. `.env.example`.
 
@@ -126,6 +127,7 @@ volumes:
 | `GET` | `/api/v1/clients/{id}` | Детали клиента (без секретов) |
 | `POST` | `/api/v1/clients/{id}/revoke` | Ревокация |
 | `GET` | `/api/v1/audit` | Аудит лог (пагинация) |
+| `GET` | `/metrics` | Prometheus метрики (Bearer auth) |
 
 ## Точки правды (source of truth)
 - Серверный конфиг: `/opt/amnezia/awg/awg0.conf`

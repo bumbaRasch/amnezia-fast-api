@@ -102,9 +102,16 @@ async def test_security_headers_present(client, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_metrics_endpoint_accessible_without_auth(client):
-    """Prometheus /metrics must be accessible without Bearer token for scraper."""
+async def test_metrics_endpoint_requires_auth(client):
+    """Prometheus /metrics must reject unauthenticated requests."""
     resp = await client.get("/metrics")
+    assert resp.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_metrics_endpoint_accessible_with_auth(client, auth_headers):
+    """Prometheus /metrics returns metrics when Bearer token is provided."""
+    resp = await client.get("/metrics", headers=auth_headers)
     assert resp.status_code == 200
     body = resp.text
     # Standard prometheus-fastapi-instrumentator metric
@@ -116,6 +123,6 @@ async def test_metrics_contains_default_histogram(client, auth_headers):
     """After a real request, /metrics should contain the default histogram."""
     # Make a request so the histogram has data
     await client.get("/api/v1/clients", headers=auth_headers)
-    resp = await client.get("/metrics")
+    resp = await client.get("/metrics", headers=auth_headers)
     assert resp.status_code == 200
     assert "http_request_duration" in resp.text

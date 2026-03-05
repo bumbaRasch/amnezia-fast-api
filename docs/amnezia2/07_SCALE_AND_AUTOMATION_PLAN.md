@@ -31,6 +31,7 @@ Provisioning API полностью готов и покрыт тестами (5
 | **`SELECT … FOR UPDATE`** для revoke | ✅ |
 | **CI/CD pipeline** (GitHub Actions: test + migrations + lint + docker) | ✅ |
 | **57 тестов** (54 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
+| **Prometheus `/metrics`** (auth-protected, `prometheus-fastapi-instrumentator`) | ✅ |
 
 ## Текущий поток выдачи
 1. Бот валидирует пользователя/лимиты.
@@ -43,7 +44,6 @@ Provisioning API полностью готов и покрыт тестами (5
 
 ### Ближайшие
 - [ ] Telegram-бот: интеграция с API (issue/revoke по команде)
-- [ ] Prometheus metrics endpoint (`/metrics`)
 - [ ] Alerting: уведомление при `free_ips < 10` или `container_running = false`
 
 ### Средняя перспектива

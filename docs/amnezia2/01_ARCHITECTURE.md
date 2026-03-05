@@ -7,10 +7,12 @@
 │ Telegram Bot │────▶│  amnezia-api (FastAPI :8000)  │────▶│  amnezia-awg     │
 │ (внешний)    │     │  Bearer + IP ACL + Rate Limit │     │  (Docker)        │
 └─────────────┘     │  Security Headers + Audit    │     │  UDP :45173      │
-                    │  SQLite (метаданные only)    │     └──────────────────┘
-                    │  Expiry checker (background) │
-                    └──────────────────────────────┘
-                           │
+                    │  PostgreSQL (async asyncpg)  │     └──────────────────┘
+                    │  Prometheus /metrics (auth)  │
+  ┌───────────┐     │  Expiry checker (background) │
+  │ Prometheus │────▶│  /metrics (Bearer auth)      │
+  │ (scraper)  │     └──────────────────────────────┘
+  └───────────┘            │
                            ▼
                     /opt/amnezia/awg/
                     ├── awg0.conf        (server config + peers)
@@ -39,7 +41,7 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | `private_key` (клиент) | Нигде — возвращается один раз в ответе `POST /issue` | Время жизни HTTP-ответа |
 | `preshared_key` | Только в `awg0.conf` на сервере | До revoke peer |
 | `config_text`, `vpn_link`, `qr_svg` | В памяти API на время запроса | Секунды |
-| `public_key`, `vpn_ip`, `name`, `status` | SQLite (БД API) | Постоянно |
+| `public_key`, `vpn_ip`, `name`, `status` | PostgreSQL (БД API) | Постоянно |
 
 → **БД не содержит секретного материала.** GET-эндпоинты возвращают только метаданные.
 → При потере конфига клиентом: revoke + re-issue.
@@ -66,9 +68,10 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Container escape | Non-root user (UID 1001), read-only fs, `no-new-privileges`, tmpfs |
 | Expired clients | Background expiry checker (каждые `EXPIRY_CHECK_INTERVAL` сек) |
 | Leaked .conf | Файл удаляется при revoke/expire |
+| Observability | Prometheus metrics (`/metrics`) с Bearer-auth, request histograms |
 
 ## Принципы надёжности (практика 2026)
-- Минимум зависимостей (14 Python packages).
+- Минимум зависимостей (15 Python packages).
 - Быстро ротировать endpoint/порт при деградации DPI.
 - Иметь 2-3 резервных порта/хоста в warm-standby.
 - Полный аудит лог (issue/revoke/expire) с IP записывающего.

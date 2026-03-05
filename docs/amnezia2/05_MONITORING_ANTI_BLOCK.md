@@ -20,6 +20,45 @@
     -H "Authorization: Bearer $TOKEN" | jq 'length'
   ```
 
+## Prometheus метрики (`/metrics`)
+
+API предоставляет эндпоинт `/metrics` (Prometheus exposition format) с помощью
+`prometheus-fastapi-instrumentator`. Эндпоинт **защищён Bearer-токеном** — тот же
+`API_BEARER_TOKEN`, что и для остальных эндпоинтов.
+
+**Включение / выключение:** переменная `ENABLE_METRICS=true|false` (по умолчанию `true`).
+
+### Доступные метрики (из коробки)
+| Метрика | Тип | Описание |
+|---------|-----|----------|
+| `http_requests_total` | counter | Общее число запросов (method, handler, status) |
+| `http_request_duration_seconds` | histogram | Время обработки запроса |
+| `http_requests_in_progress` | gauge | Текущие in-flight запросы |
+
+Эндпоинты `/metrics`, `/docs`, `/redoc`, `/openapi.json` **исключены** из инструментирования
+(не создают рекурсивных метрик).
+
+### Конфигурация Prometheus scraper
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: amnezia-api
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["amnezia-api:8000"]
+    authorization:
+      type: Bearer
+      credentials: "<API_BEARER_TOKEN>"
+    scrape_interval: 15s
+```
+
+### Быстрая проверка
+```bash
+curl -s http://localhost:8000/metrics \
+  -H "Authorization: Bearer $TOKEN" | head -20
+```
+
 ## Минимальный оперативный мониторинг
 ```bash
 # API health

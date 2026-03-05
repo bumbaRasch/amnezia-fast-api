@@ -10,7 +10,7 @@ import asyncio
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -21,6 +21,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.auth import require_auth
 from app.config import settings
 from app.database import engine
 from app.logging_config import get_logger, setup_logging
@@ -193,5 +194,8 @@ if settings.enable_metrics:
         inprogress_labels=True,
     )
     instrumentator.instrument(app).expose(
-        app, include_in_schema=False, should_gzip=True
+        app,
+        include_in_schema=False,
+        should_gzip=True,
+        dependencies=[Depends(require_auth)],
     )
