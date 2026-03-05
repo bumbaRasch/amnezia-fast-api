@@ -292,8 +292,14 @@ async def revoke_client(
     db: AsyncSession = Depends(get_db),
     client_ip: str = Depends(require_auth),
 ):
-    """Revoke an existing client (remove peer, mark as revoked)."""
-    result = await db.execute(select(Client).where(Client.id == client_id))
+    """Revoke an existing client (remove peer, mark as revoked).
+
+    Uses SELECT ... FOR UPDATE to prevent concurrent double-revoke on PostgreSQL.
+    On SQLite (tests) this is a no-op — SQLite serialises writes at the DB level.
+    """
+    result = await db.execute(
+        select(Client).where(Client.id == client_id).with_for_update()
+    )
     client = result.scalar_one_or_none()
     if not client:
         raise HTTPException(status_code=404, detail="Client not found")

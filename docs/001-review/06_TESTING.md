@@ -1,90 +1,54 @@
 # Тестирование
 
-## TEST-1: Нет теста на DB health / connection failure
+## TEST-1: Нет теста на DB health / connection failure ✅ DONE
 
-**Текущее:** `/health` проверяет Docker container и AWG peers, но **не пингует
-PostgreSQL**. Если БД умерла — health вернёт `"ok"`, а следующий запрос упадёт
-с 500.
+**Было:** `/health` не проверял PostgreSQL — при упавшей БД возвращал `"ok"`.
 
-**Рекомендация:**  
-Добавить `SELECT 1` в health endpoint и тест на это:
-
-```python
-@router.get("/health")
-async def health(..., db: AsyncSession = Depends(get_db)):
-    try:
-        await db.execute(text("SELECT 1"))
-        db_ok = True
-    except Exception:
-        db_ok = False
-    ...
-    return HealthResponse(status="ok" if container and db_ok else "degraded", db_connected=db_ok, ...)
-```
+**Стало:**
+- `health.py`: `SELECT 1` + `db_ok: bool` в `HealthResponse`
+- `test_api_basic.py`: `test_health_db_failure_returns_degraded` — подменяет `get_db` через `dependency_overrides` на mock session с `execute.side_effect = RuntimeError`, проверяет `db_ok=False` + `status="degraded"`
+- `test_health_endpoint` расширен: проверяет все 7 полей ответа включая `db_ok is True` и `version == "1.0.0"`
 
 ---
 
-## TEST-2: Нет тестов на concurrent access / race conditions
+## TEST-2: Нет тестов на concurrent access / race conditions ✅ DONE
 
-40 тестов запускаются последовательно. Нет тестов проверяющих:
-- Два одновременных `issue` с одинаковым именем;
-- Два одновременных `issue` (race на IP allocation);
-- `issue` + `revoke` одновременно.
+**Было:** 40 тестов — все последовательные, нет coverage конкурентных сценариев.
 
-**Рекомендация:**  
-Добавить `pytest-asyncio` тесты с `asyncio.gather()`:
+**Стало — 4 теста с `asyncio.gather()`:**
+- `test_concurrent_issue_same_name` — два issue с одним именем (SQLite: [201,201], PG: [201,409])
+- `test_concurrent_issue_different_names_get_unique_ips` — оба 201 + уникальные IP
+- `test_concurrent_issue_and_revoke` — issue + revoke параллельно → [200, 201]
+- `test_concurrent_double_revoke` — двойной revoke (SQLite: [200,200], PG: [200,409])
 
-```python
-@pytest.mark.asyncio
-async def test_concurrent_issue_same_name(client, mock_wg):
-    results = await asyncio.gather(
-        client.post("/api/v1/clients/issue", headers=HEADERS, json={"name": "race"}),
-        client.post("/api/v1/clients/issue", headers=HEADERS, json={"name": "race"}),
-    )
-    statuses = sorted(r.status_code for r in results)
-    assert statuses == [201, 409]  # один создался, другой — конфликт
-```
+**Бонус-фикс:** тесты выявили отсутствие row-level lock на revoke. Добавлен
+`select(Client).where(...).with_for_update()` в `revoke_client()` — на PG
+второй concurrent revoke будет ждать lock и получит 409. На SQLite — no-op.
 
 ---
 
-## TEST-3: Тесты не покрывают пограничные значения pagination
+## TEST-3: Тесты не покрывают пограничные значения pagination ✅ DONE
 
-Текущие тесты:
-- `page=1, page_size=2` — работает;
-- `page=3, page_size=2` — последняя страница.
+**Было:** только `page=1,page_size=2` и `page=3,page_size=2`.
 
-Отсутствует проверка:
-- `page=0` → должен по валидации вернуть 422 (есть `ge=1`);
-- `page_size=0` → 422;
-- `page_size=201` → 422 (есть `le=200`);
-- Очень большой `page` (больше данных) → пустой список;
-- Negative values.
+**Стало — 7 тестов:**
+- `test_list_clients_pagination_invalid` — 5 parametrized кейсов (`page=0`, `page=-1`, `page_size=0`, `page_size=-5`, `page_size=201`) → все 422
+- `test_list_clients_pagination_beyond_data` — `page=999` → пустой список, `total=1`
+- `test_list_clients_pagination_max_page_size` — `page_size=200` (граница) → 200 OK
 
 ---
 
-## TEST-4: `conftest.py` — `from conftest import HEADERS`
+## TEST-4: `conftest.py` — `from conftest import HEADERS` ✅ DONE
 
-**Файл:** `tests/test_api_basic.py:7`, `tests/test_api_clients.py:12`
+**Было:** `from conftest import HEADERS` и `from conftest import async_session_test` — хрупкие
+импорты, работающие только потому что pytest добавляет `tests/` в `sys.path`.
 
-```python
-from conftest import HEADERS
-```
-
-Работает, потому что pytest добавляет `tests/` в `sys.path`, но это:
-- Хрупкий import (сломается при запуске из другой директории);
-- Не стандартный pytest-паттерн.
-
-**Рекомендация:**  
-Сделать `HEADERS` фикстурой:
-
-```python
-# conftest.py
-@pytest.fixture
-def auth_headers():
-    return {"Authorization": f"Bearer {settings.api_bearer_token.get_secret_value()}"}
-```
-
-Или использовать `tests/` как package (добавить `__init__.py`) и
-импортировать как `from tests.conftest import HEADERS`.
+**Стало:**
+- `conftest.py`: добавлены фикстуры `auth_headers` и `db_session_factory`, удалена константа `HEADERS`
+- `test_api_basic.py`: 5 функций получили `auth_headers` параметр; `test_health_db_failure_returns_degraded` использует save/restore `dependency_overrides` вместо `from conftest import override_get_db`
+- `test_api_clients.py`: 25 функций получили `auth_headers` параметр; `test_revoke_expired_client_409` использует `db_session_factory` фикстуру
+- `test_expiry.py`: 4 функции получили `db_session_factory` параметр вместо импорта `async_session_test`
+- **Ноль** `from conftest import` в тестах — всё через pytest fixture injection
 
 ---
 

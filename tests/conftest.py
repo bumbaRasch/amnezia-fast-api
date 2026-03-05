@@ -21,6 +21,7 @@ os.environ["EXPIRY_CHECK_INTERVAL"] = "0"  # disable background expiry task in t
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -48,7 +49,26 @@ async def override_get_db():
 
 app.dependency_overrides[get_db] = override_get_db
 
-HEADERS = {"Authorization": f"Bearer {settings.api_bearer_token.get_secret_value()}"}
+
+# ── Fixtures replacing fragile `from conftest import …` (TEST-4) ─
+
+
+@pytest.fixture
+def auth_headers():
+    """Auth headers for API requests — auto-injected by pytest, no import needed."""
+    return {"Authorization": f"Bearer {settings.api_bearer_token.get_secret_value()}"}
+
+
+@pytest.fixture
+def db_session_factory():
+    """Return the test async session factory for direct DB access / patching.
+
+    Usage in tests:
+        async with db_session_factory() as db: …
+        patch("app.services.expiry.async_session", db_session_factory)
+    """
+    return async_session_test
+
 
 # ── DB lifecycle (autouse — runs for every test) ──────────────────
 

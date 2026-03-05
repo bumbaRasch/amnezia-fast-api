@@ -10,13 +10,12 @@ from sqlalchemy import select
 
 from app.services.expiry import expire_clients_once
 from app.models import AuditLog, Client, ClientStatus
-from conftest import async_session_test
 
 
 @pytest.mark.asyncio
-async def test_expire_clients_once_expires_past_due(mock_wg):
+async def test_expire_clients_once_expires_past_due(mock_wg, db_session_factory):
     """expire_clients_once should set status=expired for past-due clients."""
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         c = Client(
             name="expire-me",
             vpn_ip="10.8.1.99",
@@ -30,7 +29,7 @@ async def test_expire_clients_once_expires_past_due(mock_wg):
     with (
         patch("app.services.expiry.remove_peer_from_server", new_callable=AsyncMock) as mock_remove,
         patch("app.services.expiry.delete_client_config_file", new_callable=AsyncMock, return_value=True) as mock_del,
-        patch("app.services.expiry.async_session", async_session_test),
+        patch("app.services.expiry.async_session", db_session_factory),
     ):
         count = await expire_clients_once()
 
@@ -39,7 +38,7 @@ async def test_expire_clients_once_expires_past_due(mock_wg):
     mock_del.assert_awaited_once_with("expire-me")
 
     # Verify DB state
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         result = await db.execute(select(Client).where(Client.name == "expire-me"))
         client = result.scalar_one()
         assert client.status == ClientStatus.expired.value
@@ -52,9 +51,9 @@ async def test_expire_clients_once_expires_past_due(mock_wg):
 
 
 @pytest.mark.asyncio
-async def test_expire_clients_once_ignores_future():
+async def test_expire_clients_once_ignores_future(db_session_factory):
     """Clients with expires_at in the future should NOT be expired."""
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         c = Client(
             name="not-yet",
             vpn_ip="10.8.1.98",
@@ -65,21 +64,21 @@ async def test_expire_clients_once_ignores_future():
         db.add(c)
         await db.commit()
 
-    with patch("app.services.expiry.async_session", async_session_test):
+    with patch("app.services.expiry.async_session", db_session_factory):
         count = await expire_clients_once()
 
     assert count == 0
 
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         result = await db.execute(select(Client).where(Client.name == "not-yet"))
         client = result.scalar_one()
         assert client.status == ClientStatus.active.value
 
 
 @pytest.mark.asyncio
-async def test_expire_clients_once_ignores_already_revoked():
+async def test_expire_clients_once_ignores_already_revoked(db_session_factory):
     """Already revoked clients should not be touched by expiry checker."""
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         c = Client(
             name="already-gone",
             vpn_ip="10.8.1.97",
@@ -91,21 +90,21 @@ async def test_expire_clients_once_ignores_already_revoked():
         db.add(c)
         await db.commit()
 
-    with patch("app.services.expiry.async_session", async_session_test):
+    with patch("app.services.expiry.async_session", db_session_factory):
         count = await expire_clients_once()
 
     assert count == 0
 
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         result = await db.execute(select(Client).where(Client.name == "already-gone"))
         client = result.scalar_one()
         assert client.status == ClientStatus.revoked.value
 
 
 @pytest.mark.asyncio
-async def test_expire_clients_once_ignores_no_expiry():
+async def test_expire_clients_once_ignores_no_expiry(db_session_factory):
     """Clients with no expires_at should not be expired."""
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         c = Client(
             name="forever",
             vpn_ip="10.8.1.96",
@@ -116,12 +115,12 @@ async def test_expire_clients_once_ignores_no_expiry():
         db.add(c)
         await db.commit()
 
-    with patch("app.services.expiry.async_session", async_session_test):
+    with patch("app.services.expiry.async_session", db_session_factory):
         count = await expire_clients_once()
 
     assert count == 0
 
-    async with async_session_test() as db:
+    async with db_session_factory() as db:
         result = await db.execute(select(Client).where(Client.name == "forever"))
         client = result.scalar_one()
         assert client.status == ClientStatus.active.value

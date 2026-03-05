@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
-from conftest import HEADERS
+from app.database import get_db
+from app.main import app
 
 
 @pytest.mark.asyncio
-async def test_list_clients_empty(client):
-    resp = await client.get("/api/v1/clients", headers=HEADERS)
+async def test_list_clients_empty(client, auth_headers):
+    resp = await client.get("/api/v1/clients", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["items"] == []
@@ -19,12 +22,39 @@ async def test_list_clients_empty(client):
 
 
 @pytest.mark.asyncio
-async def test_health_endpoint(client):
-    resp = await client.get("/api/v1/health", headers=HEADERS)
+async def test_health_endpoint(client, auth_headers):
+    resp = await client.get("/api/v1/health", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
+    # In test env: container is not running, but DB (in-memory SQLite) is alive
     assert data["status"] in ("ok", "degraded")
-    assert "version" in data
+    assert data["db_ok"] is True
+    assert isinstance(data["container_running"], bool)
+    assert isinstance(data["active_peers"], int)
+    assert isinstance(data["free_ips"], int)
+    assert data["version"] == "1.0.0"
+
+
+@pytest.mark.asyncio
+async def test_health_db_failure_returns_degraded(client, auth_headers):
+    """TEST-1: When DB is unreachable, health returns db_ok=false + status='degraded'."""
+    original_override = app.dependency_overrides[get_db]
+
+    async def _broken_db():
+        """Yield a session whose execute() always raises."""
+        mock_session = AsyncMock()
+        mock_session.execute.side_effect = RuntimeError("DB connection refused")
+        yield mock_session
+
+    app.dependency_overrides[get_db] = _broken_db
+    try:
+        resp = await client.get("/api/v1/health", headers=auth_headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["db_ok"] is False
+        assert data["status"] == "degraded"
+    finally:
+        app.dependency_overrides[get_db] = original_override
 
 
 @pytest.mark.asyncio
@@ -40,8 +70,8 @@ async def test_auth_rejects_no_token(client):
 
 
 @pytest.mark.asyncio
-async def test_audit_empty_paginated(client):
-    resp = await client.get("/api/v1/audit", headers=HEADERS)
+async def test_audit_empty_paginated(client, auth_headers):
+    resp = await client.get("/api/v1/audit", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["items"] == []
@@ -51,8 +81,8 @@ async def test_audit_empty_paginated(client):
 
 
 @pytest.mark.asyncio
-async def test_security_headers_present(client):
-    resp = await client.get("/api/v1/health", headers=HEADERS)
+async def test_security_headers_present(client, auth_headers):
+    resp = await client.get("/api/v1/health", headers=auth_headers)
     assert resp.headers.get("X-Content-Type-Options") == "nosniff"
     assert resp.headers.get("X-Frame-Options") == "DENY"
     assert "X-Request-ID" in resp.headers
