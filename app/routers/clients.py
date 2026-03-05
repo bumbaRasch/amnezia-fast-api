@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_auth
@@ -181,7 +182,15 @@ async def _issue_one(
         expires_at=req.expires_at,
     )
     db.add(client)
-    await db.flush()  # get client.id — needed for audit FK
+    try:
+        await db.flush()  # get client.id — needed for audit FK
+    except IntegrityError as exc:
+        await db.rollback()
+        logger.warning("issue_integrity_error", name=req.name, error=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Client name conflict",
+        ) from exc
 
     # Audit log (DB-5: include FK)
     db.add(AuditLog(

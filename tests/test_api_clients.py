@@ -357,17 +357,16 @@ async def test_revoked_name_can_be_reissued(client, mock_wg, auth_headers):
 async def test_concurrent_issue_same_name(client, mock_wg, auth_headers):
     """TEST-2: Two simultaneous issues with the same name.
 
-    Production (PostgreSQL): pg_advisory_xact_lock serialises → [201, 409].
-    Tests (SQLite): no advisory locks, both may succeed → [201, 201].
-    We assert the weaker contract: at least one succeeds.
+    DB-3 partial unique index `uq_clients_name_active` rejects duplicates
+    at the DB level. With IntegrityError handling, one gets 201, other 409.
+    SQLite (tests) and PostgreSQL (prod) now behave consistently.
     """
     results = await asyncio.gather(
         client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "race"}),
         client.post("/api/v1/clients/issue", headers=auth_headers, json={"name": "race"}),
     )
     statuses = sorted(r.status_code for r in results)
-    assert statuses in ([201, 201], [201, 409]), f"Unexpected statuses: {statuses}"
-    assert 201 in statuses  # at least one succeeds
+    assert statuses == [201, 409], f"Unexpected statuses: {statuses}"
 
 
 @pytest.mark.asyncio

@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,6 +45,14 @@ class Client(Base):
         ),
         # DB-1 + DB-2: composite index for expiry checker
         Index("ix_clients_status_expires_at", "status", "expires_at"),
+        # DB-3: partial unique index — only one active client per name
+        Index(
+            "uq_clients_name_active",
+            "name",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -52,29 +52,24 @@
 
 ---
 
-## TEST-5: Нет тестов на Alembic миграции
+## TEST-5: Нет тестов на Alembic миграции ✅ DONE
 
-После перехода на PostgreSQL + Alembic, нет тестов проверяющих:
-- `upgrade()` + `downgrade()` работают без ошибок;
-- Схема после `upgrade()` совпадает с ORM-моделями (autogenerate diff = empty);
-- Повторный `alembic upgrade head` — идемпотентный.
+**Было:** При переходе на PostgreSQL + Alembic нет тестов проверяющих корректность миграций.
 
-**Рекомендация:**  
-Классический паттерн:
+**Стало — 3 теста против реального PostgreSQL 16 (Docker):**
+- `test_upgrade_downgrade_cycle` — полный цикл downgrade→upgrade→downgrade→upgrade без ошибок
+- `test_schema_matches_orm_after_upgrade` — `compare_metadata()` против psycopg2-соединения: diff пустой
+- `test_current_head_matches_alembic_history` — `alembic current` содержит `head`
 
-```python
-@pytest.mark.asyncio
-async def test_alembic_up_down(tmp_database_url):
-    """Verify migrations apply and revert cleanly."""
-    alembic_cfg = Config("alembic.ini")
-    alembic_cfg.set_main_option("sqlalchemy.url", tmp_database_url)
+**Технические детали:**
+- Контейнер управляется напрямую (`docker run/rm`) — `module`-scoped для скорости
+- Alembic команды выполняются через `subprocess` + `DATABASE_URL` env var — изолирует от pytest-asyncio event loop
+- Тесты пропускаются если Docker недоступен (`pytest.mark.skipif`)
+- Маркер `pytest.mark.docker` в `pyproject.toml` для избирательного запуска
 
-    # upgrade
-    command.upgrade(alembic_cfg, "head")
-    # downgrade
-    command.downgrade(alembic_cfg, "base")
-    # upgrade again
-    command.upgrade(alembic_cfg, "head")
-```
+**Bonus-фиксы, выявленные при написании тестов:**
+- Добавлена миграция `a1b2c3d4e5f6_week3_column_renames.py` (CQ-3 + CQ-5 rename — была в ORM но не в Alembic)
+- `app/models.py`: добавлен `Index("uq_clients_name_active", "name", unique=True, postgresql_where=..., sqlite_where=...)` — partial unique index теперь явно в ORM metadata (тест `test_schema_matches_orm_after_upgrade` стал зелёным)
+- `app/routers/clients.py`: добавлен `except IntegrityError` вокруг `db.flush()` в `_issue_one()` → 409 вместо 500 при race condition; тест `test_concurrent_issue_same_name` упрощён до строгого `[201, 409]`
 
-Для этого нужен test-PG (можно `testcontainers-python` или `pytest-postgresql`).
+**Итог: 57/57 тестов зелёных** (54 SQLite + 3 Docker/PG)
