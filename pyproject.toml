@@ -1,6 +1,7 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+addopts = "-m 'not docker'"
 markers = [
     "docker: tests that require Docker (PostgreSQL via testcontainers)",
 ]

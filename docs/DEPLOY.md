@@ -1,0 +1,154 @@
+# Deployment Guide — AmneziaWG Provisioning API
+
+## Prerequisites
+
+- Docker Engine ≥ 24 with Compose V2
+- Running `amnezia-awg` container (UDP :45173)
+- Domain/IP for the API endpoint
+- Secrets: strong `API_BEARER_TOKEN` (≥ 32 chars) and `PG_PASSWORD`
+
+## 1. Quick Start
+
+```bash
+# Clone & configure
+git clone <repo> && cd amnezia-fast-api
+cp .env.example .env
+# Edit .env — set API_BEARER_TOKEN, PG_PASSWORD, AWG_ENDPOINT
+
+# Launch
+docker compose up -d
+
+# Verify
+curl -s http://localhost:8000/api/v1/health | python -m json.tool
+```
+
+## 2. Environment Variables
+
+### Required
+
+| Variable | Example | Description |
+|---|---|---|
+| `API_BEARER_TOKEN` | `$(openssl rand -hex 32)` | Auth token for all API calls, ≥ 32 chars |
+| `PG_PASSWORD` | `$(openssl rand -hex 16)` | PostgreSQL password |
+
+### Key Optional
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | `postgresql+asyncpg://amnezia_api:changeme@localhost:5432/amnezia` | Override for external DB |
+| `AWG_ENDPOINT` | `wgde0.schenkencards.de:45173` | Public WG endpoint |
+| `AWG_SUBNET` | `10.8.1.0/24` | VPN subnet |
+| `AWG_CONTAINER_NAME` | `amnezia-awg` | Docker container name |
+| `API_HOST` | `127.0.0.1` | Bind address |
+| `API_PORT` | `8000` | Bind port |
+| `AUTH_IP_ALLOWLIST_CSV` | _(empty = all)_ | Restrict API access by IP |
+| `LOG_LEVEL` | `INFO` | `DEBUG` enables /docs |
+| `EXPIRY_CHECK_INTERVAL` | `300` | Auto-expire check (seconds, 0 = off) |
+| `RATE_LIMIT_ISSUE` | `10/minute` | Rate limit for issue endpoint |
+
+## 3. Architecture
+
+```
+                    ┌──────────────┐
+    HTTPS ──────────▶  nginx/caddy │ (reverse proxy, TLS)
+                    └──────┬───────┘
+                           │ :8000
+                    ┌──────▼───────┐
+                    │  amnezia-api │ (FastAPI + uvicorn)
+                    └──┬───────┬───┘
+                       │       │ docker exec
+                ┌──────▼──┐ ┌──▼──────────┐
+                │ postgres │ │ amnezia-awg │ (UDP :45173)
+                └─────────┘ └─────────────┘
+```
+
+## 4. Database Migrations
+
+Migrations run automatically on container start (`alembic upgrade head` in CMD).
+
+Manual execution:
+
+```bash
+# Apply all pending migrations
+docker compose exec amnezia-api alembic upgrade head
+
+# Check for schema drift (CI uses this)
+docker compose exec amnezia-api alembic check
+
+# Rollback one step
+docker compose exec amnezia-api alembic downgrade -1
+```
+
+## 5. Zero-Downtime Deploy
+
+```bash
+# Pull latest image
+docker compose pull amnezia-api
+
+# Recreate with new image (PG stays up, migration runs first)
+docker compose up -d --no-deps amnezia-api
+
+# Verify
+curl -sf http://localhost:8000/api/v1/health
+```
+
+Rollback:
+
+```bash
+# Pin previous image version in docker-compose.yml or:
+docker compose up -d --no-deps amnezia-api  # with previous image tag
+
+# If migration needs reverting:
+docker compose exec amnezia-api alembic downgrade -1
+```
+
+## 6. Reverse Proxy (Caddy)
+
+Minimal `Caddyfile`:
+
+```
+vpn.example.com {
+    reverse_proxy localhost:8000
+}
+```
+
+This auto-provisions TLS via Let's Encrypt.
+
+## 7. Backup & Restore
+
+### PostgreSQL
+
+```bash
+# Backup
+docker compose exec postgres pg_dump -U amnezia_api amnezia | gzip > backup_$(date +%F).sql.gz
+
+# Restore
+gunzip -c backup_2026-03-05.sql.gz | docker compose exec -T postgres psql -U amnezia_api amnezia
+```
+
+### AWG Configs
+
+```bash
+tar czf awg_backup_$(date +%F).tar.gz /opt/amnezia/awg/
+```
+
+## 8. Health Check
+
+```bash
+curl -s http://localhost:8000/api/v1/health
+# Returns: {"status": "ok", "db": "ok", ...}
+# Returns: {"status": "degraded", ...} if DB or container down
+```
+
+Use this endpoint for uptime monitoring (UptimeRobot, etc).
+
+## 9. Security Checklist
+
+- [ ] `API_BEARER_TOKEN` is random ≥ 32 chars
+- [ ] `PG_PASSWORD` is random ≥ 16 chars  
+- [ ] API binds to `127.0.0.1`, reverse proxy handles TLS
+- [ ] `AUTH_IP_ALLOWLIST_CSV` restricts access in production
+- [ ] Docker socket mounted read-only (`:ro`)
+- [ ] PostgreSQL container is `read_only: true`
+- [ ] `/docs` disabled (only enabled when `LOG_LEVEL=DEBUG`)
+- [ ] Private keys never stored in DB (zero-knowledge design)

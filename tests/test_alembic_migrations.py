@@ -45,8 +45,8 @@ def _docker_available() -> bool:
 
 
 pytestmark = [
-    pytest.mark.skipif(not _docker_available(), reason="Docker not available"),
     pytest.mark.docker,
+    pytest.mark.skipif(not _docker_available(), reason="Docker not available"),
 ]
 
 
@@ -93,7 +93,16 @@ def _alembic_run(command: str, pg_sync_url: str) -> subprocess.CompletedProcess:
 
     Using subprocess avoids asyncio.run() re-entrancy issues when these tests
     run alongside pytest-asyncio tests in the same session.
+    Clears alembic/versions/__pycache__ before each invocation to prevent
+    stale .pyc files from causing MultipleHeads errors after migration file
+    renames/deletes.
     """
+    import shutil
+    pycache = os.path.join(
+        os.path.dirname(__file__), "..", "alembic", "versions", "__pycache__"
+    )
+    shutil.rmtree(pycache, ignore_errors=True)
+
     async_url = pg_sync_url.replace("+psycopg2", "+asyncpg")
     env = {**os.environ, "DATABASE_URL": async_url}
     result = subprocess.run(
