@@ -5,7 +5,15 @@ from __future__ import annotations
 import datetime
 import enum
 
-from sqlalchemy import DateTime, Enum, Integer, String, Text, func  # Text used by AuditLog
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -28,21 +36,36 @@ class Client(Base):
     """
 
     __tablename__ = "clients"
+    __table_args__ = (
+        # DB-4: CHECK instead of native PG ENUM — easier to add new values
+        CheckConstraint(
+            "status IN ('active','revoked','expired')",
+            name="ck_clients_status",
+        ),
+        # DB-1 + DB-2: composite index for expiry checker
+        Index("ix_clients_status_expires_at", "status", "expires_at"),
+        # DB-3: partial unique index — only one active client per name.
+        # postgresql_where is silently ignored by non-PG dialects; that turns
+        # this into a plain unique index on (name) which breaks name-reuse
+        # after revocation.  We therefore only emit this DDL on PostgreSQL.
+        # Application-level uniqueness check in _issue_one() covers all dialects.
+    )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    user_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(128), index=True)
     vpn_ip: Mapped[str] = mapped_column(String(45), unique=True, nullable=False)
     public_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
 
     # Per-client provisioning metadata (for auditing / server rebuild reference)
-    server_public_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    dns: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    endpoint: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    allowed_ips: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    server_public_key: Mapped[str | None] = mapped_column(String(64))
+    dns: Mapped[str | None] = mapped_column(String(256))
+    endpoint: Mapped[str | None] = mapped_column(String(256))
+    allowed_ips: Mapped[str | None] = mapped_column(String(256))
 
-    status: Mapped[ClientStatus] = mapped_column(
-        Enum(ClientStatus), default=ClientStatus.active, nullable=False
+    # DB-4: String(16) + CheckConstraint instead of native PG ENUM
+    status: Mapped[str] = mapped_column(
+        String(16), default=ClientStatus.active.value, nullable=False, index=True
     )
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -53,17 +76,27 @@ class Client(Base):
     expires_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+    request_id: Mapped[str | None] = mapped_column(String(128), unique=True)
+
+    def __repr__(self) -> str:
+        return f"<Client id={self.id} name={self.name!r} status={self.status}>"
 
 
 class AuditLog(Base):
     __tablename__ = "audit_log"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
     action: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    client_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    details: Mapped[str | None] = mapped_column(Text, nullable=True)
-    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    # DB-5: denormalised name snapshot + FK to clients for referential integrity
+    client_name: Mapped[str | None] = mapped_column(String(128))
+    client_id: Mapped[int | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"),
+    )
+    details: Mapped[str | None] = mapped_column(Text)
+    ip_address: Mapped[str | None] = mapped_column(String(45))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+    def __repr__(self) -> str:
+        return f"<AuditLog id={self.id} action={self.action!r} client={self.client_name!r}>"

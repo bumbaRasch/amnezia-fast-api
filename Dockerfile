@@ -30,6 +30,6 @@ USER appuser
 
 EXPOSE 8000
 
-# Use settings from environment for host/port
-# Alembic migration runs first, then uvicorn starts
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
+# SEC-4: --forwarded-allow-ips should list only trusted proxy IPs.
+# Default to Docker bridge (172.17.0.0/16); override via FORWARDED_ALLOW_IPS env var.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-172.17.0.1}"]

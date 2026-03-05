@@ -66,6 +66,7 @@ async def expire_clients_once() -> int:
             db.add(AuditLog(
                 action="expire",
                 client_name=client.name,
+                client_id=client.id,
                 details="auto-expired by background task",
             ))
             count += 1
@@ -191,16 +192,20 @@ if settings.api_trusted_hosts and settings.api_trusted_hosts != ["*"]:
 # Security headers middleware
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next) -> Response:
-    # Attach request ID for tracing
-    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    # SEC-3: Lazy UUID — only generate when no header supplied
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
 
     response: Response = await call_next(request)
 
     # Security headers (OWASP recommendations)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
+    # SEC-1: modern browsers ignore XSS auditor; "0" disables it to avoid
+    # false-positive XSS-filter-based attacks
+    response.headers["X-XSS-Protection"] = "0"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # SEC-2: strict Content-Security-Policy for an API (no HTML/scripts served)
+    response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Request-ID"] = request_id
 

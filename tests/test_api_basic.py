@@ -53,3 +53,7 @@ async def test_security_headers_present(client):
     assert resp.headers.get("X-Frame-Options") == "DENY"
     assert "X-Request-ID" in resp.headers
     assert resp.headers.get("Cache-Control") == "no-store"
+    # SEC-1: XSS auditor disabled
+    assert resp.headers.get("X-XSS-Protection") == "0"
+    # SEC-2: strict CSP for API
+    assert resp.headers.get("Content-Security-Policy") == "default-src 'none'; frame-ancestors 'none'"

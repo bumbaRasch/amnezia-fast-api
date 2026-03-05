@@ -6,7 +6,7 @@ Security (Zero Knowledge):
 - The PSK persists only in the server's awg0.conf (filesystem)
 - Client .conf files are saved to disk in clients_dir/ as operational backup
 - GET endpoints return only non-secret metadata
-- IP allocation serialized with asyncio.Lock
+- IP allocation serialised via pg_advisory_xact_lock (multi-worker safe)
 - Rate limiting on write endpoints
 """
 
@@ -15,7 +15,6 @@ from __future__ import annotations
 import datetime
 import ipaddress
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from slowapi import Limiter
@@ -154,16 +153,16 @@ async def _issue_one(
         expires_at=req.expires_at,
     )
     db.add(client)
+    await db.flush()  # get client.id — needed for audit FK
 
-    # Audit log
+    # Audit log (DB-5: include FK)
     db.add(AuditLog(
         action="issue",
         client_name=req.name,
+        client_id=client.id,
         details=f"vpn_ip={vpn_ip} user_id={req.user_id}",
         ip_address=client_ip,
     ))
-
-    await db.flush()  # get client.id
 
     # Build response with in-memory secrets (returned once, then gone)
     return ClientIssueResponse(
@@ -176,7 +175,7 @@ async def _issue_one(
         dns=dns_val,
         endpoint=settings.awg_endpoint,
         allowed_ips=allowed_val,
-        status=client.status.value if isinstance(client.status, ClientStatus) else client.status,
+        status=client.status,
         config_text=config_text,
         vpn_link=conf_to_vpn_link(config_text),
         qr_svg=config_to_qr_svg(config_text),
@@ -197,7 +196,7 @@ def _client_to_read_response(client: Client) -> ClientReadResponse:
         dns=client.dns,
         endpoint=client.endpoint,
         allowed_ips=client.allowed_ips,
-        status=client.status.value if isinstance(client.status, ClientStatus) else client.status,
+        status=client.status,
         created_at=client.created_at,
         revoked_at=client.revoked_at,
         expires_at=client.expires_at,
@@ -267,7 +266,7 @@ async def revoke_client(
     if not client:
         raise HTTPException(status_code=404, detail="Client not found")
     if client.status != ClientStatus.active:
-        raise HTTPException(status_code=409, detail=f"Client already {client.status.value}")
+        raise HTTPException(status_code=409, detail=f"Client already {client.status}")
 
     # Remove peer from server (best-effort: don't block revocation if Docker is down)
     try:
@@ -287,6 +286,7 @@ async def revoke_client(
     db.add(AuditLog(
         action="revoke",
         client_name=client.name,
+        client_id=client.id,
         details=f"reason={body.reason if body else 'none'}",
         ip_address=client_ip,
     ))
@@ -298,7 +298,7 @@ async def revoke_client(
 @router.get("", response_model=list[ClientReadResponse])
 async def list_clients(
     request: Request,
-    status_filter: Optional[ClientStatus] = Query(
+    status_filter: ClientStatus | None = Query(
         None, alias="status",
         description="Filter by status: active, revoked, expired",
     ),

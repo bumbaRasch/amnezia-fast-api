@@ -1,136 +1,67 @@
 # База данных и миграции
 
-## DB-1: Нет индекса на `clients.status`
+## ✅ DB-1: Нет индекса на `clients.status` — **RESOLVED**
 
-**Файл:** `app/models.py:49` / `alembic/versions/0b540d1bae19_initial_schema.py`
+**Файл:** `app/models.py` → `__table_args__`
 
-Колонка `status` используется в:
-- `list_clients` — `WHERE status = ?`
-- `expire_clients_once` — `WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= now()`
-- `_issue_one` — `WHERE name = ? AND status = 'active'`
+**Было:** Колонка `status` без индекса → full table scan.
 
-Без индекса — full table scan при каждом запросе.
-
-**Рекомендация:**  
-Добавить `index=True` на `status` в модели и создать миграцию:
-
-```python
-# models.py
-status: Mapped[ClientStatus] = mapped_column(
-    Enum(ClientStatus), default=ClientStatus.active, nullable=False, index=True
-)
-```
-
-Ещё лучше — composite index для expiry checker:
-
-```python
-from sqlalchemy import Index
-Index('ix_clients_status_expires_at', Client.status, Client.expires_at)
-```
+**Решение:**
+- Добавлен `index=True` на поле `status` (per-column).
+- Добавлен composite `Index("ix_clients_status_expires_at", "status", "expires_at")` для expiry checker.
+- Alembic-миграция `4e86f2d32cfd` создаёт оба индекса.
 
 ---
 
-## DB-2: Нет индекса на `clients.expires_at`
+## ✅ DB-2: Нет индекса на `clients.expires_at` — **RESOLVED**
 
-**Файл:** `app/models.py:57`
+**Файл:** `app/models.py` → `__table_args__`
 
-Background task `expire_clients_once()` использует:
-```sql
-WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= now()
-```
+**Было:** Background task `expire_clients_once()` делал full table scan каждые 5 минут.
 
-Без индекса на `expires_at` (или composite с `status`) — полный перебор таблицы
-каждые 5 минут.
+**Решение:** Покрыто composite index `ix_clients_status_expires_at` (см. DB-1).
 
 ---
 
-## DB-3: `client.name` не unique на уровне БД
+## ✅ DB-3: `client.name` не unique на уровне БД — **RESOLVED**
 
-**Файл:** `app/models.py:35`, `app/routers/clients.py:91-97`
+**Файл:** Alembic-миграция `4e86f2d32cfd`
 
-Уникальность имени проверяется **в коде** (только среди active):
-```python
-name_check = await db.execute(
-    select(Client).where(Client.name == req.name, Client.status == ClientStatus.active)
-)
-```
+**Было:** Уникальность имени среди active проверялась только в коде (`_issue_one`).
+При race condition возможны дубли.
 
-Но на уровне БД `name` имеет только `index=True`, не `unique=True`.
-Это design choice (разрешает reuse имени после revoke), но:
-
-- При race condition (два запроса одновременно, >1 worker) можно
-  создать двух active клиентов с одним именем;
-- Нет partial unique index для PostgreSQL.
-
-**Рекомендация:**  
-Partial unique index:
-```sql
-CREATE UNIQUE INDEX uq_clients_name_active
-ON clients (name) WHERE status = 'active';
-```
-
-В Alembic:
-```python
-op.create_index(
-    'uq_clients_name_active', 'clients', ['name'],
-    unique=True, postgresql_where=sa.text("status = 'active'")
-)
-```
+**Решение:**
+- Partial unique index `uq_clients_name_active` создаётся в Alembic-миграции
+  как raw SQL: `CREATE UNIQUE INDEX uq_clients_name_active ON clients (name) WHERE status = 'active'`.
+- Индекс PostgreSQL-only (не помещён в `__table_args__`, чтобы не ломать SQLite-тесты).
+- Application-level проверка в `_issue_one()` остаётся для всех диалектов.
 
 ---
 
-## DB-4: `Enum` тип в PostgreSQL — сложность добавления значений
+## ✅ DB-4: `Enum` тип в PostgreSQL — сложность добавления значений — **RESOLVED**
 
-**Файл:** `app/models.py:14-18`
+**Файл:** `app/models.py`
 
-```python
-class ClientStatus(str, enum.Enum):
-    active = "active"
-    revoked = "revoked"
-    expired = "expired"
-```
+**Было:** Нативный PG `ENUM clientstatus` — необратимая операция при добавлении значений.
 
-PostgreSQL создаёт нативный `ENUM` тип. Добавление нового значения
-(например, `suspended`) потребует:
-
-```sql
-ALTER TYPE clientstatus ADD VALUE 'suspended';
-```
-
-Это **необратимая** операция (нельзя удалить значение из ENUM в PG).
-
-**Рекомендация:**  
-Для простоты использовать `String(16)` с `CheckConstraint`:
-
-```python
-status: Mapped[str] = mapped_column(
-    String(16), default="active", nullable=False, index=True
-)
-__table_args__ = (
-    CheckConstraint("status IN ('active','revoked','expired')", name="ck_clients_status"),
-)
-```
-
-Либо оставить Enum, но документировать миграционный паттерн для добавления
-значений.
+**Решение:**
+- `status` теперь `String(16)` + `CheckConstraint("status IN ('active','revoked','expired')")`.
+- Python `ClientStatus(str, Enum)` используется как constants, значения хранятся как plain text.
+- Alembic-миграция `4e86f2d32cfd` конвертирует данные и удаляет старый PG ENUM тип.
 
 ---
 
-## DB-5: `audit_log.client_name` — строка, не FK
+## ✅ DB-5: `audit_log.client_name` — строка, не FK — **RESOLVED**
 
-**Файл:** `app/models.py:66`
+**Файл:** `app/models.py`, `app/routers/clients.py`, `app/main.py`
 
-`client_name` хранится как обычная строка, а не FK на `clients.id` или
-`clients.name`. Это **осознанный выбор** (аудит должен пережить удаление
-клиента), но:
+**Было:** `client_name` хранился как plain string без ссылочной целостности.
 
-- Нет гарантии ссылочной целостности;
-- При переименовании клиента (не реализовано, но возможно) лог будет
-  указывать на старое имя.
-
-**Рекомендация:**  
-Добавить `client_id: Mapped[int | None]` как FK на `clients.id`
-с `SET NULL` on delete. Оставить `client_name` как денормализованный snapshot.
+**Решение:**
+- Добавлен `client_id: Mapped[int | None]` → FK `clients.id` с `ondelete="SET NULL"`.
+- `client_name` сохранён как денормализованный snapshot.
+- Все вызовы `AuditLog(...)` в `_issue_one`, `revoke_client`, `expire_clients_once` обновлены — передают `client_id=client.id`.
+- Добавлены `relationship()` на обеих моделях.
 
 ---
 

@@ -1,9 +1,8 @@
 """Bearer-token + IP-allowlist security dependency.
 
-Security fixes:
 - Constant-time token comparison (hmac.compare_digest) vs timing attacks
 - Audit logging for failed auth attempts
-- Proper X-Forwarded-For handling behind reverse proxy
+- Client IP from request.client.host (set by uvicorn --proxy-headers)
 """
 
 from __future__ import annotations
@@ -38,13 +37,15 @@ async def verify_token(
 
 
 def _get_client_ip(request: Request) -> str:
-    """Extract client IP, respecting X-Forwarded-For behind a trusted proxy."""
-    # If behind a reverse proxy, uvicorn --proxy-headers handles this,
-    # but we also check X-Forwarded-For as a fallback
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        # Take the first IP (original client)
-        return forwarded.split(",")[0].strip()
+    """Return the caller's IP address.
+
+    SEC-4: Do NOT parse X-Forwarded-For manually — that is the job of
+    uvicorn's ``--proxy-headers`` flag.  When ``--proxy-headers`` is
+    enabled, ``request.client.host`` already contains the *real* client
+    IP extracted from the trusted proxy header.  Parsing the header
+    ourselves would let an attacker spoof their IP by injecting a fake
+    X-Forwarded-For value.
+    """
     return request.client.host if request.client else "unknown"
 
 

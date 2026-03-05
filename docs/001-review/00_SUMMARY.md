@@ -9,6 +9,7 @@
 | Дата | Что закрыто |
 |---|---|
 | 2026-03-05 | CRIT-1, CRIT-2, CRIT-3, DB-6, SEC-5 (Неделя 1 завершена) |
+| 2026-03-06 | DB-1, DB-2, DB-3, DB-4, DB-5, SEC-1, SEC-2, SEC-3, SEC-4 (Неделя 2 завершена) |
 
 ## Общая оценка
 
@@ -23,11 +24,11 @@ constant-time сравнение токенов, path traversal защита, as
 |---|---|---|---|
 | CRITICAL (блокирует прод) | 3 | **0 ✅** | [01_CRITICAL.md](01_CRITICAL.md) |
 | Архитектура / дизайн | 6 | 6 | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) |
-| База данных / миграции | 6 | **5** | [03_DATABASE.md](03_DATABASE.md) |
-| Безопасность | 5 | **4** | [04_SECURITY.md](04_SECURITY.md) |
+| База данных / миграции | 6 | **0 ✅** | [03_DATABASE.md](03_DATABASE.md) |
+| Безопасность | 5 | **0 ✅** | [04_SECURITY.md](04_SECURITY.md) |
 | Качество кода | 8 | 8 | [05_CODE_QUALITY.md](05_CODE_QUALITY.md) |
 | Тесты | 5 | 5 | [06_TESTING.md](06_TESTING.md) |
-| **Итого** | **33** | **28** | |
+| **Итого** | **33** | **19** | |
 
 ## TOP-5 для немедленного исправления
 
@@ -35,13 +36,13 @@ constant-time сравнение токенов, path traversal защита, as
 ~~2. **`_allocation_lock` — in-process only** → дубликаты IP при >1 worker~~ ✅ **DONE (pg_advisory_xact_lock)**  
 ~~3. **Sync I/O в async функциях** → блокировка event loop~~ ✅ **DONE (run_in_executor)**  
 4. **Нет DB health check** → `/health` не проверяет PostgreSQL  
-5. **`uuid.uuid4()` вызывается на каждый запрос даже при наличии X-Request-ID**
+~~5. **`uuid.uuid4()` вызывается на каждый запрос даже при наличии X-Request-ID**~~ ✅ **DONE (SEC-3)**
 
 ## Приоритизация
 
 ```
 ✅ Неделя 1: 01_CRITICAL.md (все 3 пункта) + DB-6 + SEC-5
-→  Неделя 2: 03_DATABASE.md (#DB-1..#DB-3) + 04_SECURITY.md (#SEC-1..#SEC-4)
-   Неделя 3: 02_ARCHITECTURE.md + 05_CODE_QUALITY.md
+✅ Неделя 2: 03_DATABASE.md (#DB-1..#DB-5) + 04_SECURITY.md (#SEC-1..#SEC-4)
+→  Неделя 3: 02_ARCHITECTURE.md + 05_CODE_QUALITY.md
    Неделя 4: 06_TESTING.md
 ```
