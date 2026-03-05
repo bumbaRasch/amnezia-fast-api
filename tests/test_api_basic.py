@@ -8,6 +8,12 @@ import pytest
 
 from app.database import get_db
 from app.main import app
+from app.metrics import (
+    CLIENTS_ACTIVE,
+    CLIENTS_BY_STATUS,
+    IP_POOL_AVAILABLE,
+    IP_POOL_TOTAL,
+)
 
 
 @pytest.mark.asyncio
@@ -126,3 +132,40 @@ async def test_metrics_contains_default_histogram(client, auth_headers):
     resp = await client.get("/metrics", headers=auth_headers)
     assert resp.status_code == 200
     assert "http_request_duration" in resp.text
+
+
+# ── Custom business metrics ───────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_metrics_endpoint_exposes_business_gauges(client, auth_headers):
+    """Custom VPN gauges (vpn_clients_active, vpn_ip_pool_available) appear in /metrics."""
+    # Set gauge values so they appear in output
+    CLIENTS_ACTIVE.set(5)
+    IP_POOL_AVAILABLE.set(248)
+    IP_POOL_TOTAL.set(253)
+    CLIENTS_BY_STATUS.labels(status="active").set(5)
+    CLIENTS_BY_STATUS.labels(status="revoked").set(2)
+    CLIENTS_BY_STATUS.labels(status="expired").set(1)
+    resp = await client.get("/metrics", headers=auth_headers)
+    assert resp.status_code == 200
+    body = resp.text
+    assert "vpn_clients_active" in body
+    assert "vpn_ip_pool_available" in body
+    assert "vpn_ip_pool_total" in body
+    # Labeled gauge: vpn_clients{status="active"} etc.
+    assert 'vpn_clients{status="active"}' in body
+    assert 'vpn_clients{status="revoked"}' in body
+    assert 'vpn_clients{status="expired"}' in body
+
+
+@pytest.mark.asyncio
+async def test_metrics_endpoint_exposes_business_counters(client, auth_headers):
+    """Custom VPN counters (issued, revoked) appear in /metrics."""
+    # Counters exist even at 0
+    resp = await client.get("/metrics", headers=auth_headers)
+    assert resp.status_code == 200
+    body = resp.text
+    assert "vpn_clients_issued_total" in body
+    assert "vpn_clients_revoked_total" in body
+    assert "vpn_clients_expired_total" in body

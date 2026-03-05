@@ -25,6 +25,7 @@ from app.auth import require_auth
 from app.config import settings
 from app.database import engine
 from app.logging_config import get_logger, setup_logging
+from app.metrics import gauge_updater_loop
 from app.services.expiry import expiry_loop
 
 # CQ-7: structured JSON logging
@@ -48,6 +49,11 @@ async def lifespan(app: FastAPI):
     if settings.expiry_check_interval > 0:
         expiry_task = asyncio.create_task(expiry_loop(settings.expiry_check_interval))
 
+    # Start metrics gauge updater if metrics are enabled
+    gauge_task = None
+    if settings.enable_metrics:
+        gauge_task = asyncio.create_task(gauge_updater_loop(30))
+
     logger.info(
         "api started",
         host=settings.api_host,
@@ -56,6 +62,12 @@ async def lifespan(app: FastAPI):
     )
     yield
     # Shutdown
+    if gauge_task is not None:
+        gauge_task.cancel()
+        try:
+            await gauge_task
+        except asyncio.CancelledError:
+            pass
     if expiry_task is not None:
         expiry_task.cancel()
         try:

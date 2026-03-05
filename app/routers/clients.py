@@ -28,6 +28,7 @@ from app.config import settings
 from app.crypto import generate_keypair, generate_psk
 from app.database import get_db
 from app.logging_config import get_logger
+from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
 from app.models import AuditLog, Client, ClientStatus
 from app.qr import config_to_qr_svg
 from app.schemas import (
@@ -261,6 +262,7 @@ async def issue_client(
             headers={"X-Idempotent": "true"},
         )
     await db.commit()
+    CLIENTS_ISSUED.inc()
     return result
 
 
@@ -306,6 +308,7 @@ async def batch_issue_clients(
 
     if issued:
         await db.commit()
+        CLIENTS_ISSUED.inc(len(issued))
     return BatchIssueResponse(issued=issued, errors=errors)
 
 
@@ -359,6 +362,7 @@ async def revoke_client(
     )
 
     await db.commit()
+    CLIENTS_REVOKED.inc()
     return _client_to_read_response(client)
 
 

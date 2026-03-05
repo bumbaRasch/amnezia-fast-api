@@ -1,7 +1,7 @@
 """Integration tests — client CRUD flows with mocked Docker layer.
 
 Covers: issue, revoke, batch-issue, get, list, idempotency, name reuse,
-concurrent access, pagination edge cases.
+concurrent access, pagination edge cases, business metrics.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import datetime
 
 import pytest
 
+from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
 from app.models import Client, ClientStatus
 
 
@@ -469,3 +470,32 @@ async def test_concurrent_double_revoke(client, mock_wg, auth_headers):
     statuses = sorted(r.status_code for r in results)
     assert statuses in ([200, 200], [200, 409]), f"Unexpected statuses: {statuses}"
     assert 200 in statuses  # at least one succeeds
+
+
+# ── Business metrics counters ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_issue_increments_metrics_counter(client, mock_wg, auth_headers):
+    """vpn_clients_issued_total counter should increment on successful issue."""
+    before = CLIENTS_ISSUED._value.get()
+    resp = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "metrics-test"}
+    )
+    assert resp.status_code == 201
+    after = CLIENTS_ISSUED._value.get()
+    assert after == before + 1
+
+
+@pytest.mark.asyncio
+async def test_revoke_increments_metrics_counter(client, mock_wg, auth_headers):
+    """vpn_clients_revoked_total counter should increment on successful revoke."""
+    resp = await client.post(
+        "/api/v1/clients/issue", headers=auth_headers, json={"name": "metrics-revoke"}
+    )
+    cid = resp.json()["id"]
+    before = CLIENTS_REVOKED._value.get()
+    resp = await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
+    assert resp.status_code == 200
+    after = CLIENTS_REVOKED._value.get()
+    assert after == before + 1

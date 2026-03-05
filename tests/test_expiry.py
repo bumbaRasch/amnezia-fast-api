@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.services.expiry import expire_clients_once
+from app.metrics import CLIENTS_EXPIRED
 from app.models import AuditLog, Client, ClientStatus
 
 
@@ -134,3 +135,35 @@ async def test_expire_clients_once_ignores_no_expiry(db_session_factory):
         result = await db.execute(select(Client).where(Client.name == "forever"))
         client = result.scalar_one()
         assert client.status == ClientStatus.active.value
+
+
+@pytest.mark.asyncio
+async def test_expire_increments_metrics_counter(mock_wg, db_session_factory):
+    """vpn_clients_expired_total counter should increment on auto-expire."""
+    async with db_session_factory() as db:
+        c = Client(
+            name="expire-counter-test",
+            vpn_ip="10.8.1.88",
+            public_key="PUBKEY_EXPIRE_COUNTER_XXXXXXXXXXX==",
+            status=ClientStatus.active.value,
+            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=1),
+        )
+        db.add(c)
+        await db.commit()
+
+    before = CLIENTS_EXPIRED._value.get()
+    with (
+        patch("app.services.expiry.remove_peer_from_server", new_callable=AsyncMock),
+        patch(
+            "app.services.expiry.delete_client_config_file",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+        patch("app.services.expiry.async_session", db_session_factory),
+    ):
+        count = await expire_clients_once()
+
+    assert count == 1
+    after = CLIENTS_EXPIRED._value.get()
+    assert after == before + 1

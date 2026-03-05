@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app.database import async_session
 from app.logging_config import get_logger
+from app.metrics import CLIENTS_EXPIRED
 from app.models import AuditLog, Client, ClientStatus
 from app.wg import delete_client_config_file, remove_peer_from_server
 
@@ -65,6 +66,7 @@ async def expire_clients_once() -> int:
             )
         if count:
             await db.commit()
+            CLIENTS_EXPIRED.inc(count)
     return count
 
 
