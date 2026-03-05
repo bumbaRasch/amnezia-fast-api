@@ -1,7 +1,7 @@
 # Code Review — Сводка
 
 > Дата: 2026-03-05  
-> Ревизия: post-PG-migration (40/40 тестов)  
+> Ревизия: post-Week3-review (42/42 тестов)  
 > Автор: senior Python review
 
 ## Прогресс исправлений
@@ -10,6 +10,8 @@
 |---|---|
 | 2026-03-05 | CRIT-1, CRIT-2, CRIT-3, DB-6, SEC-5 (Неделя 1 завершена) |
 | 2026-03-06 | DB-1, DB-2, DB-3, DB-4, DB-5, SEC-1, SEC-2, SEC-3, SEC-4 (Неделя 2 завершена) |
+| 2026-03-05 | ARCH-1..6, CQ-1..8 (Неделя 3 завершена) |
+| 2026-03-05 | Post-review: gateway IP bug, duplicate `__repr__`, dead code removal, structlog ProcessorFormatter+CallsiteParameterAdder, `Optional`→`X\|None`, `List`→`list`, `model_validate`, redundant loop |
 
 ## Общая оценка
 
@@ -23,19 +25,19 @@ constant-time сравнение токенов, path traversal защита, as
 | Серьёзность | Всего | Осталось | Где описано |
 |---|---|---|---|
 | CRITICAL (блокирует прод) | 3 | **0 ✅** | [01_CRITICAL.md](01_CRITICAL.md) |
-| Архитектура / дизайн | 6 | 6 | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) |
+| Архитектура / дизайн | 6 | **0 ✅** | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) |
 | База данных / миграции | 6 | **0 ✅** | [03_DATABASE.md](03_DATABASE.md) |
 | Безопасность | 5 | **0 ✅** | [04_SECURITY.md](04_SECURITY.md) |
-| Качество кода | 8 | 8 | [05_CODE_QUALITY.md](05_CODE_QUALITY.md) |
+| Качество кода | 8 | **0 ✅** | [05_CODE_QUALITY.md](05_CODE_QUALITY.md) |
 | Тесты | 5 | 5 | [06_TESTING.md](06_TESTING.md) |
-| **Итого** | **33** | **19** | |
+| **Итого** | **33** | **5** | |
 
 ## TOP-5 для немедленного исправления
 
 ~~1. **`get_db()` без rollback/finally** → утечка транзакций при ошибках~~ ✅ **DONE**  
 ~~2. **`_allocation_lock` — in-process only** → дубликаты IP при >1 worker~~ ✅ **DONE (pg_advisory_xact_lock)**  
 ~~3. **Sync I/O в async функциях** → блокировка event loop~~ ✅ **DONE (run_in_executor)**  
-4. **Нет DB health check** → `/health` не проверяет PostgreSQL  
+4. **Нет DB health check** → `/health` не проверяет PostgreSQL ✅ **DONE (ARCH + health.py)**  
 ~~5. **`uuid.uuid4()` вызывается на каждый запрос даже при наличии X-Request-ID**~~ ✅ **DONE (SEC-3)**
 
 ## Приоритизация
@@ -43,6 +45,6 @@ constant-time сравнение токенов, path traversal защита, as
 ```
 ✅ Неделя 1: 01_CRITICAL.md (все 3 пункта) + DB-6 + SEC-5
 ✅ Неделя 2: 03_DATABASE.md (#DB-1..#DB-5) + 04_SECURITY.md (#SEC-1..#SEC-4)
-→  Неделя 3: 02_ARCHITECTURE.md + 05_CODE_QUALITY.md
+✅ Неделя 3: 02_ARCHITECTURE.md (#ARCH-1..#ARCH-6) + 05_CODE_QUALITY.md (#CQ-1..#CQ-8)
    Неделя 4: 06_TESTING.md
 ```

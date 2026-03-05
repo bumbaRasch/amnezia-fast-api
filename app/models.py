@@ -44,11 +44,6 @@ class Client(Base):
         ),
         # DB-1 + DB-2: composite index for expiry checker
         Index("ix_clients_status_expires_at", "status", "expires_at"),
-        # DB-3: partial unique index — only one active client per name.
-        # postgresql_where is silently ignored by non-PG dialects; that turns
-        # this into a plain unique index on (name) which breaks name-reuse
-        # after revocation.  We therefore only emit this DDL on PostgreSQL.
-        # Application-level uniqueness check in _issue_one() covers all dialects.
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -61,7 +56,8 @@ class Client(Base):
     server_public_key: Mapped[str | None] = mapped_column(String(64))
     dns: Mapped[str | None] = mapped_column(String(256))
     endpoint: Mapped[str | None] = mapped_column(String(256))
-    allowed_ips: Mapped[str | None] = mapped_column(String(256))
+    # CQ-3: renamed from allowed_ips to avoid confusion with auth IP allowlist
+    wg_allowed_ips: Mapped[str | None] = mapped_column(String(256))
 
     # DB-4: String(16) + CheckConstraint instead of native PG ENUM
     status: Mapped[str] = mapped_column(
@@ -70,7 +66,8 @@ class Client(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    revoked_at: Mapped[datetime.datetime | None] = mapped_column(
+    # CQ-5: renamed from revoked_at — covers both manual revoke and auto-expire
+    deactivated_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     expires_at: Mapped[datetime.datetime | None] = mapped_column(

@@ -8,14 +8,14 @@
 from __future__ import annotations
 
 import hmac
-import logging
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import settings
+from app.logging_config import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _bearer_scheme = HTTPBearer()
 
@@ -31,7 +31,7 @@ async def verify_token(
     )
     if not token_match:
         client_ip = _get_client_ip(request)
-        logger.warning("AUTH_FAIL: invalid token from IP=%s", client_ip)
+        logger.warning("auth failure: invalid token", client_ip=client_ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     return credentials.credentials
 
@@ -50,17 +50,21 @@ def _get_client_ip(request: Request) -> str:
 
 
 async def verify_ip(request: Request) -> str:
+    """CQ-3: Check against auth_ip_allowlist (renamed from allowed_ips)."""
     client_ip = _get_client_ip(request)
-    if settings.allowed_ips and client_ip not in settings.allowed_ips:
-        logger.warning("AUTH_FAIL: blocked IP=%s (not in allowlist)", client_ip)
+    if settings.auth_ip_allowlist and client_ip not in settings.auth_ip_allowlist:
+        logger.warning("auth failure: blocked IP", client_ip=client_ip)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="IP not allowed")
     return client_ip
 
 
-async def auth(
+async def require_auth(
     request: Request,
     _token: str = Depends(verify_token),
     client_ip: str = Depends(verify_ip),
 ) -> str:
-    """Combined auth dependency. Returns the caller's IP."""
+    """Combined auth dependency. Returns the caller's IP.
+
+    CQ-2: Renamed from ``auth`` to avoid name collision with the module.
+    """
     return client_ip

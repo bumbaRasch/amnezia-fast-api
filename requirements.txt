@@ -11,3 +11,4 @@ cryptography==44.0.0
 qrcode[pil]==8.0
 httpx==0.28.1
 slowapi==0.1.9
+structlog==25.5.0

@@ -10,13 +10,11 @@ via @computed_field.
 
 from __future__ import annotations
 
-from typing import List
-
 from pydantic import SecretStr, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def _csv_to_list(raw: str) -> List[str]:
+def _csv_to_list(raw: str) -> list[str]:
     """Split a comma-separated string into a list, stripping whitespace."""
     return [s.strip() for s in raw.split(",") if s.strip()]
 
@@ -30,19 +28,20 @@ class Settings(BaseSettings):
 
     # --- Auth ---
     api_bearer_token: SecretStr
-    allowed_ips_csv: str = ""
+    auth_ip_allowlist_csv: str = ""
 
-    @field_validator("allowed_ips_csv", mode="before")
+    @field_validator("auth_ip_allowlist_csv", mode="before")
     @classmethod
-    def _normalise_allowed_ips(cls, v: object) -> str:
+    def _normalise_auth_ip_allowlist(cls, v: object) -> str:
         if isinstance(v, list):
             return ",".join(str(i) for i in v)
         return str(v) if v else ""
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def allowed_ips(self) -> List[str]:
-        return _csv_to_list(self.allowed_ips_csv)
+    def auth_ip_allowlist(self) -> list[str]:
+        """CQ-3: Renamed from allowed_ips to distinguish from WG AllowedIPs."""
+        return _csv_to_list(self.auth_ip_allowlist_csv)
 
     @field_validator("api_bearer_token", mode="after")
     @classmethod
@@ -67,12 +66,12 @@ class Settings(BaseSettings):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def api_cors_origins(self) -> List[str]:
+    def api_cors_origins(self) -> list[str]:
         return _csv_to_list(self.api_cors_origins_csv)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def api_trusted_hosts(self) -> List[str]:
+    def api_trusted_hosts(self) -> list[str]:
         return _csv_to_list(self.api_trusted_hosts_csv)
 
     # --- Rate limiting ---

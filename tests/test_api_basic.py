@@ -11,7 +11,11 @@ from conftest import HEADERS
 async def test_list_clients_empty(client):
     resp = await client.get("/api/v1/clients", headers=HEADERS)
     assert resp.status_code == 200
-    assert resp.json() == []
+    data = resp.json()
+    assert data["items"] == []
+    assert data["total"] == 0
+    assert data["page"] == 1
+    assert "page_size" in data
 
 
 @pytest.mark.asyncio

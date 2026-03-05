@@ -14,18 +14,19 @@ from __future__ import annotations
 
 import datetime
 import ipaddress
-import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import auth
+from app.auth import require_auth
 from app.config import settings
 from app.crypto import generate_keypair, generate_psk
 from app.database import get_db
+from app.logging_config import get_logger
 from app.models import AuditLog, Client, ClientStatus
 from app.qr import config_to_qr_svg
 from app.schemas import (
@@ -35,11 +36,11 @@ from app.schemas import (
     ClientIssueResponse,
     ClientReadResponse,
     ClientRevokeRequest,
+    PaginatedClientsResponse,
 )
 from app.vpn_link import conf_to_vpn_link
 from app.wg import (
     add_peer_to_server,
-    allocate_ip,
     build_client_config,
     delete_client_config_file,
     get_server_public_key,
@@ -47,7 +48,7 @@ from app.wg import (
     save_client_config_file,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 router = APIRouter(prefix="/clients", tags=["clients"])
 
 limiter = Limiter(key_func=get_remote_address)
@@ -70,6 +71,38 @@ async def _acquire_allocation_lock(db: AsyncSession) -> None:
     # For SQLite (used in tests) — no advisory locks, single-writer is fine.
 
 
+# ── ARCH-3: IP allocation from DB ────────────────────────────────
+
+
+async def _allocate_ip_from_db(
+    db: AsyncSession,
+    extra_used: set[ipaddress.IPv4Address] | None = None,
+) -> str:
+    """Allocate the next free IP from the subnet using the DB as source of truth.
+
+    ARCH-3: Replaces file-based allocation — queries active client IPs
+    from the database instead of parsing the config file.
+    """
+    result = await db.execute(
+        select(Client.vpn_ip).where(Client.status == ClientStatus.active.value)
+    )
+    used: set[ipaddress.IPv4Address] = {
+        ipaddress.IPv4Address(row[0]) for row in result.all()
+    }
+    if extra_used:
+        used |= extra_used
+
+    net = ipaddress.IPv4Network(settings.awg_subnet, strict=False)
+    # First host (.1) is reserved for the server gateway — never allocate it
+    gateway = next(net.hosts())
+    used.add(gateway)
+
+    for host in sorted(net.hosts()):
+        if host not in used:
+            return str(host)
+    raise RuntimeError("IP address pool exhausted")
+
+
 # ── Helpers ───────────────────────────────────────────────────────
 
 
@@ -78,31 +111,25 @@ async def _issue_one(
     db: AsyncSession,
     client_ip: str,
     extra_used_ips: set[ipaddress.IPv4Address] | None = None,
-) -> ClientIssueResponse:
-    """Core logic to issue a single client. Used by both single and batch endpoints.
+) -> ClientIssueResponse | None:
+    """Core logic to issue a single client.
 
+    Returns None when the request is idempotent (already issued).
     Zero Knowledge: secrets (private_key, preshared_key, config_text) exist
-    only in local variables during this call.  They are returned in the
-    response but NEVER written to the database.
+    only in local variables during this call.
     """
 
-    # Idempotency: if request_id already used, return read-only response
-    # (secrets were already returned once and discarded — cannot be re-downloaded)
+    # ARCH-1: Idempotency check — return None to signal "already issued"
     if req.request_id:
         existing = await db.execute(
             select(Client).where(Client.request_id == req.request_id)
         )
-        row = existing.scalar_one_or_none()
-        if row:
-            raise HTTPException(
-                status_code=status.HTTP_200_OK,
-                detail="Already issued. Config was returned once and is no longer available. "
-                       "Revoke and re-issue if a new config is needed.",
-            )
+        if existing.scalar_one_or_none():
+            return None
 
-    # Check name uniqueness
+    # Check name uniqueness among active clients
     name_check = await db.execute(
-        select(Client).where(Client.name == req.name, Client.status == ClientStatus.active)
+        select(Client).where(Client.name == req.name, Client.status == ClientStatus.active.value)
     )
     if name_check.scalar_one_or_none():
         raise HTTPException(
@@ -114,20 +141,23 @@ async def _issue_one(
     private_key, public_key = generate_keypair()
     psk = generate_psk()
 
-    # Allocate IP (lock is held by caller)
-    vpn_ip = await allocate_ip(extra_used_ips)
+    # ARCH-3: Allocate IP from DB (not from config file)
+    vpn_ip = await _allocate_ip_from_db(db, extra_used_ips)
 
     # Get server public key
     server_pub = await get_server_public_key()
 
     # Build config (in memory only)
+    dns_val = req.dns or settings.awg_dns
+    wg_allowed_val = req.wg_allowed_ips or "0.0.0.0/0, ::/0"
+
     config_text = build_client_config(
         private_key=private_key,
         address=vpn_ip,
         server_public_key=server_pub,
         preshared_key=psk,
-        dns=req.dns,
-        allowed_ips=req.allowed_ips,
+        dns=dns_val,
+        allowed_ips=wg_allowed_val,
     )
 
     # Add peer to running server (PSK persists in awg0.conf, not our DB)
@@ -137,8 +167,6 @@ async def _issue_one(
     await save_client_config_file(req.name, config_text)
 
     # Persist to DB — NO secrets stored (no private_key, no psk, no config_text)
-    dns_val = req.dns or settings.awg_dns
-    allowed_val = req.allowed_ips or "0.0.0.0/0, ::/0"
     client = Client(
         name=req.name,
         user_id=req.user_id,
@@ -147,8 +175,8 @@ async def _issue_one(
         server_public_key=server_pub,
         dns=dns_val,
         endpoint=settings.awg_endpoint,
-        allowed_ips=allowed_val,
-        status=ClientStatus.active,
+        wg_allowed_ips=wg_allowed_val,
+        status=ClientStatus.active.value,
         request_id=req.request_id,
         expires_at=req.expires_at,
     )
@@ -174,7 +202,7 @@ async def _issue_one(
         server_public_key=server_pub,
         dns=dns_val,
         endpoint=settings.awg_endpoint,
-        allowed_ips=allowed_val,
+        wg_allowed_ips=wg_allowed_val,
         status=client.status,
         config_text=config_text,
         vpn_link=conf_to_vpn_link(config_text),
@@ -185,22 +213,8 @@ async def _issue_one(
 
 
 def _client_to_read_response(client: Client) -> ClientReadResponse:
-    """Safe response — no private key material."""
-    return ClientReadResponse(
-        id=client.id,
-        name=client.name,
-        user_id=client.user_id,
-        vpn_ip=client.vpn_ip,
-        public_key=client.public_key,
-        server_public_key=client.server_public_key,
-        dns=client.dns,
-        endpoint=client.endpoint,
-        allowed_ips=client.allowed_ips,
-        status=client.status,
-        created_at=client.created_at,
-        revoked_at=client.revoked_at,
-        expires_at=client.expires_at,
-    )
+    """Safe response — no private key material. Uses from_attributes for ORM mapping."""
+    return ClientReadResponse.model_validate(client, from_attributes=True)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────
@@ -212,11 +226,22 @@ async def issue_client(
     request: Request,
     req: ClientIssueRequest,
     db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(auth),
+    client_ip: str = Depends(require_auth),
 ):
     """Issue a new AmneziaWG client configuration."""
     await _acquire_allocation_lock(db)
     result = await _issue_one(req, db, client_ip)
+    if result is None:
+        # ARCH-1: idempotent hit — return proper JSON (not HTTPException)
+        await db.commit()
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content={
+                "detail": "Already issued. Config was returned once and is no longer available. "
+                          "Revoke and re-issue if a new config is needed.",
+            },
+            headers={"X-Idempotent": "true"},
+        )
     await db.commit()
     return result
 
@@ -227,7 +252,7 @@ async def batch_issue_clients(
     request: Request,
     req: BatchIssueRequest,
     db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(auth),
+    client_ip: str = Depends(require_auth),
 ):
     """Batch-issue multiple client configurations at once (up to 100)."""
     issued: list[ClientIssueResponse] = []
@@ -238,13 +263,20 @@ async def batch_issue_clients(
     for i, client_req in enumerate(req.clients):
         try:
             result = await _issue_one(client_req, db, client_ip, extra_used)
+            if result is None:
+                errors.append({
+                    "index": i,
+                    "name": client_req.name,
+                    "error": "Already issued (idempotent duplicate)",
+                })
+                continue
             issued.append(result)
             extra_used.add(ipaddress.IPv4Address(result.vpn_ip))
         except HTTPException as he:
             errors.append({"index": i, "name": client_req.name, "error": he.detail})
         except Exception:
             errors.append({"index": i, "name": client_req.name, "error": "Provisioning failed"})
-            logger.exception("Batch issue error for %s", client_req.name)
+            logger.exception("batch issue error", client_name=client_req.name)
 
     if issued:
         await db.commit()
@@ -258,30 +290,31 @@ async def revoke_client(
     client_id: int,
     body: ClientRevokeRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(auth),
+    client_ip: str = Depends(require_auth),
 ):
     """Revoke an existing client (remove peer, mark as revoked)."""
     result = await db.execute(select(Client).where(Client.id == client_id))
     client = result.scalar_one_or_none()
     if not client:
         raise HTTPException(status_code=404, detail="Client not found")
-    if client.status != ClientStatus.active:
+    if client.status != ClientStatus.active.value:
         raise HTTPException(status_code=409, detail=f"Client already {client.status}")
 
     # Remove peer from server (best-effort: don't block revocation if Docker is down)
     try:
         await remove_peer_from_server(client.public_key)
     except Exception:
-        logger.exception("Failed to remove peer %s from server (continuing revocation)", client.name)
+        logger.exception("failed to remove peer from server", client_name=client.name)
 
     # Delete client .conf file from disk (best-effort)
     try:
         await delete_client_config_file(client.name)
     except Exception:
-        logger.exception("Failed to delete config for %s (continuing revocation)", client.name)
+        logger.exception("failed to delete config", client_name=client.name)
 
-    client.status = ClientStatus.revoked
-    client.revoked_at = datetime.datetime.now(datetime.timezone.utc)
+    client.status = ClientStatus.revoked.value
+    # CQ-5: deactivated_at covers both manual revoke and auto-expire
+    client.deactivated_at = datetime.datetime.now(datetime.timezone.utc)
 
     db.add(AuditLog(
         action="revoke",
@@ -295,7 +328,7 @@ async def revoke_client(
     return _client_to_read_response(client)
 
 
-@router.get("", response_model=list[ClientReadResponse])
+@router.get("", response_model=PaginatedClientsResponse)
 async def list_clients(
     request: Request,
     status_filter: ClientStatus | None = Query(
@@ -305,15 +338,28 @@ async def list_clients(
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=200, description="Items per page"),
     db: AsyncSession = Depends(get_db),
-    _ip: str = Depends(auth),
+    _ip: str = Depends(require_auth),
 ):
-    """List all clients, optionally filtered by status. Paginated."""
+    """List all clients, optionally filtered by status. ARCH-2: Paginated with total."""
+    # Count total
+    count_q = select(func.count(Client.id))
+    if status_filter:
+        count_q = count_q.where(Client.status == status_filter.value)
+    total = (await db.execute(count_q)).scalar_one()
+
+    # Fetch page
     q = select(Client).order_by(Client.created_at.desc())
     if status_filter:
-        q = q.where(Client.status == status_filter)
+        q = q.where(Client.status == status_filter.value)
     q = q.offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(q)
-    return [_client_to_read_response(c) for c in result.scalars().all()]
+
+    return PaginatedClientsResponse(
+        items=[_client_to_read_response(c) for c in result.scalars().all()],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/{client_id}", response_model=ClientReadResponse)
@@ -321,7 +367,7 @@ async def get_client(
     request: Request,
     client_id: int,
     db: AsyncSession = Depends(get_db),
-    _ip: str = Depends(auth),
+    _ip: str = Depends(require_auth),
 ):
     """Get a specific client's details (NO secret material — only metadata)."""
     result = await db.execute(select(Client).where(Client.id == client_id))

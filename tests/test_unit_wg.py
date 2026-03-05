@@ -1,4 +1,4 @@
-"""Unit tests — WireGuard config building, IP parsing, peer removal, config file ops."""
+"""Unit tests — WireGuard config building, IP parsing, peer removal, config file ops, IP allocation."""
 
 from __future__ import annotations
 
@@ -109,3 +109,50 @@ async def test_delete_client_config_file_unsafe_name():
 
     result = await delete_client_config_file("../etc/passwd")
     assert result is False
+
+
+# ── _allocate_ip_from_db ──────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_allocate_ip_skips_gateway():
+    """_allocate_ip_from_db must never return the gateway IP (.1)."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.routers.clients import _allocate_ip_from_db
+
+    # Create a mock DB session that returns no active clients (empty pool)
+    mock_result = MagicMock()
+    mock_result.all.return_value = []
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
+
+    ip = await _allocate_ip_from_db(mock_db)
+    # .1 is the gateway — first allocated must be .2
+    assert ip == "10.8.1.2"
+
+
+@pytest.mark.asyncio
+async def test_allocate_ip_skips_used_ips():
+    """_allocate_ip_from_db skips IPs already assigned to active clients."""
+    import ipaddress
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.routers.clients import _allocate_ip_from_db
+
+    # Simulate .2 and .3 already in use
+    mock_result = MagicMock()
+    mock_result.all.return_value = [("10.8.1.2",), ("10.8.1.3",)]
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
+
+    ip = await _allocate_ip_from_db(mock_db)
+    assert ip == "10.8.1.4"
+
+    # Also respects extra_used
+    mock_db.execute = AsyncMock(return_value=mock_result)
+    ip2 = await _allocate_ip_from_db(
+        mock_db,
+        extra_used={ipaddress.IPv4Address("10.8.1.4")},
+    )
+    assert ip2 == "10.8.1.5"

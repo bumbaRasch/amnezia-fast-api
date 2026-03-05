@@ -132,8 +132,9 @@ async def test_list_clients_with_status_filter(client, mock_wg):
     resp = await client.get("/api/v1/clients?status=active", headers=HEADERS)
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 2
-    assert all(c["status"] == "active" for c in data)
+    assert data["total"] == 2
+    assert len(data["items"]) == 2
+    assert all(c["status"] == "active" for c in data["items"])
 
 
 @pytest.mark.asyncio
@@ -143,10 +144,12 @@ async def test_list_clients_pagination(client, mock_wg):
 
     resp = await client.get("/api/v1/clients?page=1&page_size=2", headers=HEADERS)
     assert resp.status_code == 200
-    assert len(resp.json()) == 2
+    data = resp.json()
+    assert data["total"] == 5
+    assert len(data["items"]) == 2
 
     resp2 = await client.get("/api/v1/clients?page=3&page_size=2", headers=HEADERS)
-    assert len(resp2.json()) == 1  # 5 total, page 3 of size 2 = 1 item
+    assert len(resp2.json()["items"]) == 1  # 5 total, page 3 of size 2 = 1 item
 
 
 # ── Revoke ────────────────────────────────────────────────────────
@@ -169,7 +172,7 @@ async def test_revoke_client(client, mock_wg):
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "revoked"
-    assert data["revoked_at"] is not None
+    assert data["deactivated_at"] is not None
     mock_wg["remove_peer_from_server"].assert_awaited_once()
 
 
@@ -218,8 +221,8 @@ async def test_revoke_expired_client_409(client, mock_wg):
             name="was-expired",
             vpn_ip="10.8.1.88",
             public_key="PUBKEY_EXPIRED_409_TEST_XXXXXXXXX==",
-            status=ClientStatus.expired,
-            revoked_at=datetime.datetime.now(datetime.timezone.utc),
+            status=ClientStatus.expired.value,
+            deactivated_at=datetime.datetime.now(datetime.timezone.utc),
             expires_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1),
         )
         db.add(c)

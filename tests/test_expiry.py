@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
-from app.main import expire_clients_once
+from app.services.expiry import expire_clients_once
 from app.models import AuditLog, Client, ClientStatus
 from conftest import async_session_test
 
@@ -21,16 +21,16 @@ async def test_expire_clients_once_expires_past_due(mock_wg):
             name="expire-me",
             vpn_ip="10.8.1.99",
             public_key="PUBKEY_EXPIRE_TEST_XXXXXXXXXXXXXX==",
-            status=ClientStatus.active,
+            status=ClientStatus.active.value,
             expires_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1),
         )
         db.add(c)
         await db.commit()
 
     with (
-        patch("app.main.remove_peer_from_server", new_callable=AsyncMock) as mock_remove,
-        patch("app.main.delete_client_config_file", new_callable=AsyncMock, return_value=True) as mock_del,
-        patch("app.main.async_session", async_session_test),
+        patch("app.services.expiry.remove_peer_from_server", new_callable=AsyncMock) as mock_remove,
+        patch("app.services.expiry.delete_client_config_file", new_callable=AsyncMock, return_value=True) as mock_del,
+        patch("app.services.expiry.async_session", async_session_test),
     ):
         count = await expire_clients_once()
 
@@ -42,8 +42,8 @@ async def test_expire_clients_once_expires_past_due(mock_wg):
     async with async_session_test() as db:
         result = await db.execute(select(Client).where(Client.name == "expire-me"))
         client = result.scalar_one()
-        assert client.status == ClientStatus.expired
-        assert client.revoked_at is not None
+        assert client.status == ClientStatus.expired.value
+        assert client.deactivated_at is not None
 
         # Verify audit log
         result = await db.execute(select(AuditLog).where(AuditLog.action == "expire"))
@@ -59,13 +59,13 @@ async def test_expire_clients_once_ignores_future():
             name="not-yet",
             vpn_ip="10.8.1.98",
             public_key="PUBKEY_FUTURE_TEST_XXXXXXXXXXXXXXX==",
-            status=ClientStatus.active,
+            status=ClientStatus.active.value,
             expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=24),
         )
         db.add(c)
         await db.commit()
 
-    with patch("app.main.async_session", async_session_test):
+    with patch("app.services.expiry.async_session", async_session_test):
         count = await expire_clients_once()
 
     assert count == 0
@@ -73,7 +73,7 @@ async def test_expire_clients_once_ignores_future():
     async with async_session_test() as db:
         result = await db.execute(select(Client).where(Client.name == "not-yet"))
         client = result.scalar_one()
-        assert client.status == ClientStatus.active
+        assert client.status == ClientStatus.active.value
 
 
 @pytest.mark.asyncio
@@ -84,14 +84,14 @@ async def test_expire_clients_once_ignores_already_revoked():
             name="already-gone",
             vpn_ip="10.8.1.97",
             public_key="PUBKEY_REVOKED_TEST_XXXXXXXXXXXXX==",
-            status=ClientStatus.revoked,
+            status=ClientStatus.revoked.value,
             expires_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1),
-            revoked_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2),
+            deactivated_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2),
         )
         db.add(c)
         await db.commit()
 
-    with patch("app.main.async_session", async_session_test):
+    with patch("app.services.expiry.async_session", async_session_test):
         count = await expire_clients_once()
 
     assert count == 0
@@ -99,7 +99,7 @@ async def test_expire_clients_once_ignores_already_revoked():
     async with async_session_test() as db:
         result = await db.execute(select(Client).where(Client.name == "already-gone"))
         client = result.scalar_one()
-        assert client.status == ClientStatus.revoked
+        assert client.status == ClientStatus.revoked.value
 
 
 @pytest.mark.asyncio
@@ -110,13 +110,13 @@ async def test_expire_clients_once_ignores_no_expiry():
             name="forever",
             vpn_ip="10.8.1.96",
             public_key="PUBKEY_NOEXPIRY_TEST_XXXXXXXXXXXX==",
-            status=ClientStatus.active,
+            status=ClientStatus.active.value,
             expires_at=None,
         )
         db.add(c)
         await db.commit()
 
-    with patch("app.main.async_session", async_session_test):
+    with patch("app.services.expiry.async_session", async_session_test):
         count = await expire_clients_once()
 
     assert count == 0
@@ -124,4 +124,4 @@ async def test_expire_clients_once_ignores_no_expiry():
     async with async_session_test() as db:
         result = await db.execute(select(Client).where(Client.name == "forever"))
         client = result.scalar_one()
-        assert client.status == ClientStatus.active
+        assert client.status == ClientStatus.active.value

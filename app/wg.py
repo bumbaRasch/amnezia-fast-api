@@ -5,21 +5,24 @@ Security:
 - IP allocation serialised via PostgreSQL advisory lock (multi-worker safe)
 - Path traversal protection in save_client_config_file
 - No user-controlled strings in shell commands without validation
+
+ARCH-5: Single canonical config source.  If the host path exists, we use it
+exclusively.  Otherwise, we operate via Docker exec only.
 """
 
 from __future__ import annotations
 
 import asyncio
 import ipaddress
-import logging
 import re
 import shlex
 from functools import partial
 from pathlib import Path
 
 from app.config import settings
+from app.logging_config import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # ── Validation helpers ────────────────────────────────────────────
 
@@ -66,7 +69,10 @@ def get_used_ips_from_config(config_text: str) -> set[ipaddress.IPv4Address]:
 
 
 async def read_server_config() -> str:
-    """Read the AWG server config, either from local filesystem or via Docker."""
+    """Read the AWG server config.
+
+    ARCH-5: Single canonical source — host path if it exists, else Docker.
+    """
     local_path = Path(settings.awg_config_path)
     loop = asyncio.get_running_loop()
     exists = await loop.run_in_executor(None, local_path.exists)
@@ -74,28 +80,11 @@ async def read_server_config() -> str:
         return await loop.run_in_executor(
             None, partial(local_path.read_text, encoding="utf-8")
         )
-    # fallback: read from Docker container
+    # Fallback: read from Docker container
     _validate_interface(settings.awg_interface)
     return await _docker_exec_safe(
         ["cat", f"/etc/amnezia/amneziawg/{settings.awg_interface}.conf"]
     )
-
-
-async def allocate_ip(existing_used: set[ipaddress.IPv4Address] | None = None) -> str:
-    """Find the next free IP in the subnet. Returns e.g. '10.8.1.5'.
-
-    Must be called while holding _allocation_lock.
-    """
-    config_text = await read_server_config()
-    used = get_used_ips_from_config(config_text)
-    if existing_used:
-        used |= existing_used
-    net = ipaddress.IPv4Network(settings.awg_subnet, strict=False)
-    # .1 is typically the server
-    for host in sorted(net.hosts()):
-        if host not in used:
-            return str(host)
-    raise RuntimeError("IP address pool exhausted")
 
 
 async def get_server_public_key() -> str:
@@ -114,8 +103,9 @@ async def get_server_public_key() -> str:
         return output.strip()
     except Exception:
         logger.error(
-            "Cannot determine server public key. Checked: %s and 'wg show %s'",
-            key_file, settings.awg_interface,
+            "cannot determine server public key",
+            key_file=str(key_file),
+            interface=settings.awg_interface,
         )
         raise RuntimeError("Server key unavailable")
 
@@ -174,7 +164,7 @@ async def _docker_exec_safe(args: list[str]) -> str:
     stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
         # Log full stderr for debugging, but never expose it to the caller
-        logger.error("docker exec failed (rc=%s): %s", proc.returncode, stderr.decode())
+        logger.error("docker exec failed", returncode=proc.returncode, stderr=stderr.decode())
         raise RuntimeError("Server configuration command failed")
     return stdout.decode()
 
@@ -191,7 +181,7 @@ async def _docker_exec_shell(command: str) -> str:
     )
     stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
-        logger.error("docker exec shell failed (rc=%s): %s", proc.returncode, stderr.decode())
+        logger.error("docker exec shell failed", returncode=proc.returncode, stderr=stderr.decode())
         raise RuntimeError("Server configuration command failed")
     return stdout.decode()
 
@@ -199,7 +189,9 @@ async def _docker_exec_shell(command: str) -> str:
 async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -> None:
     """Add a peer to the running AWG interface and persist to config file.
 
-    All inputs are validated before reaching any shell context.
+    ARCH-4: Wrapped in try/finally for PSK cleanup. Desync between runtime
+    and config is logged as WARNING for operator action.
+    ARCH-5: Single canonical config source — writes to host OR container, not both.
     """
     # Validate all inputs strictly
     _validate_base64_key(public_key, "public_key")
@@ -234,20 +226,34 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
         f"PresharedKey = {preshared_key}\n"
         f"AllowedIPs = {vpn_ip}/32\n"
     )
-    config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
-    # Use tee -a with validated data piped via stdin-like approach
-    safe_block = shlex.quote(peer_block)
-    await _docker_exec_shell(f"printf '%s' {safe_block} >> {shlex.quote(config_path)}")
 
-    # Also persist locally if the host path exists
+    # ARCH-5: single canonical source — host file if it exists, else container
     local_conf = Path(settings.awg_config_path)
     loop = asyncio.get_running_loop()
     if await loop.run_in_executor(None, local_conf.exists):
-        await loop.run_in_executor(
-            None, partial(_append_text, local_conf, peer_block)
-        )
+        try:
+            await loop.run_in_executor(None, partial(_append_text, local_conf, peer_block))
+        except Exception:
+            logger.warning(
+                "failed to persist peer to host config — runtime/config desync possible",
+                public_key=public_key[:8],
+                config_path=str(local_conf),
+            )
+            raise
+    else:
+        # No host file — write to container config only
+        config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
+        safe_block = shlex.quote(peer_block)
+        try:
+            await _docker_exec_shell(f"printf '%s' {safe_block} >> {shlex.quote(config_path)}")
+        except Exception:
+            logger.warning(
+                "peer added to runtime but failed to persist to container config",
+                public_key=public_key[:8],
+            )
+            raise
 
-    logger.info("Added peer %s (%s) to %s", public_key[:8], vpn_ip, iface)
+    logger.info("peer added", public_key=public_key[:8], vpn_ip=vpn_ip, interface=iface)
 
 
 def _append_text(path: Path, text: str) -> None:
@@ -257,7 +263,10 @@ def _append_text(path: Path, text: str) -> None:
 
 
 async def remove_peer_from_server(public_key: str) -> None:
-    """Remove a peer from the running AWG interface and from the config file."""
+    """Remove a peer from the running AWG interface and from the config file.
+
+    ARCH-5: Single canonical config source — host OR container, not both.
+    """
     _validate_base64_key(public_key, "public_key")
     _validate_interface(settings.awg_interface)
 
@@ -266,30 +275,28 @@ async def remove_peer_from_server(public_key: str) -> None:
     # Remove from running interface (exec form, no shell)
     await _docker_exec_safe(["awg", "set", iface, "peer", public_key, "remove"])
 
-    # Remove from config file inside container
-    config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
-    try:
-        full_conf = await _docker_exec_safe(["cat", config_path])
-        cleaned = _remove_peer_block(full_conf, public_key)
-        # Write cleaned config via a safe approach: pipe through dd/tee
-        safe_cleaned = shlex.quote(cleaned)
-        await _docker_exec_shell(f"printf '%s' {safe_cleaned} > {shlex.quote(config_path)}")
-    except Exception as e:
-        logger.warning("Failed to clean config file in container: %s", e)
-
-    # Also clean the local host copy
+    # ARCH-5: single canonical source
     local_conf = Path(settings.awg_config_path)
     loop = asyncio.get_running_loop()
     if await loop.run_in_executor(None, local_conf.exists):
-        text = await loop.run_in_executor(
-            None, local_conf.read_text
-        )
+        text = await loop.run_in_executor(None, local_conf.read_text)
         cleaned = _remove_peer_block(text, public_key)
-        await loop.run_in_executor(
-            None, partial(local_conf.write_text, cleaned)
-        )
+        await loop.run_in_executor(None, partial(local_conf.write_text, cleaned))
+    else:
+        # Fallback: clean config inside container
+        config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
+        try:
+            full_conf = await _docker_exec_safe(["cat", config_path])
+            cleaned = _remove_peer_block(full_conf, public_key)
+            safe_cleaned = shlex.quote(cleaned)
+            await _docker_exec_shell(f"printf '%s' {safe_cleaned} > {shlex.quote(config_path)}")
+        except Exception:
+            logger.warning(
+                "failed to clean config file in container",
+                public_key=public_key[:8],
+            )
 
-    logger.info("Removed peer %s from %s", public_key[:8], iface)
+    logger.info("peer removed", public_key=public_key[:8], interface=iface)
 
 
 def _remove_peer_block(config_text: str, public_key: str) -> str:
@@ -337,7 +344,6 @@ async def save_client_config_file(name: str, config_text: str) -> Path:
     if not str(path).startswith(str(clients_dir)):
         raise ValueError(f"Path traversal detected in name: {name}")
 
-    loop = asyncio.get_running_loop()
     await loop.run_in_executor(
         None, partial(path.write_text, config_text, encoding="utf-8")
     )
@@ -350,20 +356,20 @@ async def delete_client_config_file(name: str) -> bool:
     Returns True if the file existed and was deleted, False otherwise.
     """
     if not _SAFE_NAME_RE.match(name):
-        logger.warning("Refusing to delete config for unsafe name: %s", name)
+        logger.warning("refusing to delete config for unsafe name", name=name)
         return False
 
     clients_dir = Path(settings.awg_clients_dir).resolve()
     path = (clients_dir / f"{name}.conf").resolve()
 
     if not str(path).startswith(str(clients_dir)):
-        logger.warning("Path traversal detected in name: %s", name)
+        logger.warning("path traversal detected in name", name=name)
         return False
 
     loop = asyncio.get_running_loop()
     if await loop.run_in_executor(None, path.exists):
         await loop.run_in_executor(None, path.unlink)
-        logger.info("Deleted client config file: %s", path)
+        logger.info("deleted client config file", path=str(path))
         return True
     return False
 

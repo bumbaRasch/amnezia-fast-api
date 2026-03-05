@@ -11,7 +11,7 @@ import os
 
 # ── Override env BEFORE importing app code (SecretStr validation) ──
 os.environ["API_BEARER_TOKEN"] = "test-token-that-is-definitely-longer-than-32-chars"
-os.environ["ALLOWED_IPS_CSV"] = ""  # allow all for tests
+os.environ["AUTH_IP_ALLOWLIST_CSV"] = ""  # allow all for tests
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"  # in-memory
 os.environ["RATE_LIMIT_ISSUE"] = "9999/minute"  # disable rate limits in tests
 os.environ["RATE_LIMIT_BATCH"] = "9999/minute"
@@ -78,10 +78,10 @@ async def client():
 
 
 def _sequential_ips():
-    """Generator-based side_effect for allocate_ip returning sequential IPs."""
+    """Generator-based side_effect for _allocate_ip_from_db returning sequential IPs."""
     counter = 3  # start after .1 (server) and .2 (existing peer)
 
-    async def _next(existing_used=None):
+    async def _next(db, extra_used=None):
         nonlocal counter
         ip = f"10.8.1.{counter}"
         counter += 1
@@ -94,7 +94,7 @@ def _wg_mocks():
     """Return a dict of patches for all Docker/filesystem calls in wg module."""
     return {
         "allocate_ip": patch(
-            "app.routers.clients.allocate_ip",
+            "app.routers.clients._allocate_ip_from_db",
             new_callable=AsyncMock,
             side_effect=_sequential_ips(),
         ),
