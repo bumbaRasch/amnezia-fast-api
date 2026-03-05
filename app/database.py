@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+
 from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
@@ -33,6 +35,8 @@ else:
     _engine_kwargs["pool_size"] = settings.db_pool_size
     _engine_kwargs["max_overflow"] = settings.db_max_overflow
     _engine_kwargs["pool_pre_ping"] = True  # reconnect stale connections
+    _engine_kwargs["connect_args"] = {"timeout": 10}  # asyncpg connect timeout
+    _engine_kwargs["pool_timeout"] = 5  # max seconds to wait for a pool slot
 
 engine = create_async_engine(_db_url, **_engine_kwargs)
 
@@ -43,6 +47,16 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=_naming_convention)
 
 
-async def get_db() -> AsyncSession:  # type: ignore[misc]
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    """Yield an async DB session with proper rollback on errors.
+
+    On exception: explicit rollback before re-raising.
+    On success: caller is responsible for commit() — no auto-commit.
+    Context manager handles close() in all cases.
+    """
     async with async_session() as session:
-        yield session
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise

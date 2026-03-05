@@ -1,30 +1,30 @@
 # CRITICAL — блокирует продакшн
 
-## CRIT-1: `get_db()` без rollback / finally
+> ✅ Все 3 пункта закрыты 2026-03-05 — 40/40 тестов проходят
 
-**Файл:** `app/database.py:48-50`
+---
 
+## ✅ CRIT-1: `get_db()` без rollback / finally — **RESOLVED**
+
+**Файл:** `app/database.py`
+
+**Было:**
 ```python
-# Текущий код
 async def get_db() -> AsyncSession:  # type: ignore[misc]
     async with async_session() as session:
         yield session
 ```
 
-**Проблема:**  
+**Проблема:**
 Если в ходе обработки запроса возникает исключение (например, `IntegrityError`
 при дублировании ключа), сессия закрывается context manager'ом, но **без
 явного rollback**. В SQLAlchemy 2.0 `AsyncSession.__aexit__` делает `close()`
-(а не `rollback()`), что приводит к:
+(а не `rollback()`), что приводит к утечке незакрытых транзакций в пуле asyncpg.
 
-- предупреждениям `"Transaction was rolled back due to a disconnect or
-  Session.close() being called before the last transaction"` в логах;
-- потенциальной утечке незакрытых транзакций в пуле asyncpg, если close()
-  вызывается во время активной транзакции.
-
-**Рекомендация (FastAPI + SQLAlchemy best practice из Context7):**
-
+**Решение:**
 ```python
+from collections.abc import AsyncGenerator
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session() as session:
         try:
@@ -34,86 +34,83 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 ```
 
-**Impact:** Утечка транзакций → исчерпание пула → 500 под нагрузкой.
+Также обновлён `tests/conftest.py::override_get_db` для паритета.
+
+**Бонус (DB-6):** Добавлены `connect_args={"timeout": 10}` и `pool_timeout=5`
+для asyncpg — больше нет бесконечного ожидания при зависшем PostgreSQL.
 
 ---
 
-## CRIT-2: `_allocation_lock` — in-process asyncio.Lock
+## ✅ CRIT-2: `_allocation_lock` — in-process asyncio.Lock — **RESOLVED**
 
-**Файл:** `app/wg.py:26`
+**Файл:** `app/routers/clients.py`
 
+**Было:**
 ```python
+# app/wg.py
 _allocation_lock = asyncio.Lock()
+
+# app/routers/clients.py
+async with _allocation_lock:
+    result = await _issue_one(...)
 ```
 
-**Проблема:**  
+**Проблема:**
 `asyncio.Lock()` защищает от конкурентного доступа **только внутри одного
-процесса**. Если запустить uvicorn с `--workers 2+` (или Gunicorn с несколькими
-воркерами), каждый процесс получит свой экземпляр лока.
+процесса**. При `--workers 2+` каждый воркер имеет свой экземпляр лока.
+Два воркера одновременно выделяют один и тот же IP → сломанный VPN для двух клиентов.
 
-Результат: два запроса в разных воркерах одновременно вызовут `allocate_ip()`,
-прочитают одинаковый конфиг, выделят **одинаковый IP**, и один из `awg set peer`
-перезатрёт другой.
+**Решение:**
+```python
+_ALLOC_LOCK_ID = 0xA110C10
 
-**Рекомендация:**  
-Перейти на PostgreSQL advisory lock или `SELECT ... FOR UPDATE`:
+async def _acquire_allocation_lock(db: AsyncSession) -> None:
+    dialect = db.bind.dialect.name if db.bind else "unknown"
+    if dialect == "postgresql":
+        from sqlalchemy import text
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+            {"lock_id": _ALLOC_LOCK_ID},
+        )
+    # Для SQLite (тесты) — no-op, single-writer и так.
+
+# В endpoint-ах:
+await _acquire_allocation_lock(db)
+result = await _issue_one(req, db, client_ip)
+await db.commit()
+```
+
+Лок снимается автоматически при COMMIT/ROLLBACK.
+Многопроцессный deployment с `uvicorn --workers N` теперь безопасен.
+
+---
+
+## ✅ CRIT-3: Sync I/O в async функциях блокирует event loop — **RESOLVED**
+
+**Файл:** `app/wg.py`
+
+**Проблема:**
+Функции объявлены как `async def`, но выполняют **синхронные** файловые операции
+(`Path.read_text()`, `Path.write_text()`, `open()`, `Path.unlink()`).
+Один такой вызов блокирует весь event loop на время disk I/O (5–100ms на NFS/overlay).
+
+**Решение:** Все файловые операции переведены на `loop.run_in_executor(None, ...)`:
+
+| Функция | Операции |
+|---|---|
+| `read_server_config()` | `Path.exists()`, `Path.read_text()` |
+| `get_server_public_key()` | `Path.exists()`, `Path.read_text()` |
+| `add_peer_to_server()` | `open(..., "a")` → вынесено в `_append_text()` helper |
+| `remove_peer_from_server()` | `Path.exists()`, `read_text()`, `write_text()` |
+| `save_client_config_file()` | `Path.mkdir()`, `Path.write_text()` |
+| `delete_client_config_file()` | `Path.exists()`, `Path.unlink()` |
 
 ```python
-# Вариант 1: advisory lock
-await db.execute(text("SELECT pg_advisory_xact_lock(1)"))
-
-# Вариант 2: выделять IP из таблицы ip_pool с FOR UPDATE
-result = await db.execute(
-    select(IpPool)
-    .where(IpPool.allocated == False)
-    .order_by(IpPool.ip)
-    .limit(1)
-    .with_for_update()
+loop = asyncio.get_running_loop()
+return await loop.run_in_executor(
+    None, partial(local_path.read_text, encoding="utf-8")
 )
 ```
 
-Также IP-аллокацию стоит перенести из чтения конфиг-файла в БД-таблицу — это
-устранит зависимость от файловой системы и сделает аллокацию атомарной.
-
-**Impact:** Дубликаты IP → сломанный VPN для двух клиентов.
-
----
-
-## CRIT-3: Sync I/O в async функциях блокирует event loop
-
-**Файлы:**
-- `app/wg.py` → `read_server_config()` строка ~75: `local_path.read_text()`
-- `app/wg.py` → `save_client_config_file()` строка ~286: `path.write_text()`
-- `app/wg.py` → `delete_client_config_file()` строка ~303: `path.unlink()`
-- `app/wg.py` → `add_peer_to_server()` строка ~229: `open(local_conf, "a")`
-- `app/wg.py` → `get_server_public_key()` строка ~99: `key_file.read_text()`
-
-**Проблема:**  
-Все эти функции объявлены как `async def` но выполняют **синхронные** файловые
-операции (`Path.read_text()`, `Path.write_text()`, `open()`, `Path.unlink()`).
-
-В asyncio один такой вызов блокирует **весь event loop** на время disk I/O.
-На NFS / Docker overlay / медленном диске это могут быть десятки миллисекунд,
-в течение которых API не обрабатывает другие запросы.
-
-**Рекомендация:**
-
-```python
-import asyncio
-from functools import partial
-
-async def read_server_config() -> str:
-    local_path = Path(settings.awg_config_path)
-    if local_path.exists():
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            None, partial(local_path.read_text, encoding="utf-8")
-        )
-    ...
-```
-
-Или использовать `aiofiles` (но `run_in_executor` достаточно и не добавляет
-зависимость).
-
-**Impact:** Деградация latency под конкурентной нагрузкой, особенно при
-batch-issue (до 100 файловых записей подряд).
+**Бонус (SEC-5):** В `add_peer_to_server()` вызов `rm -f` для PSK-файла обёрнут
+в `try/finally` — PSK удаляется даже при ошибке `awg set`.

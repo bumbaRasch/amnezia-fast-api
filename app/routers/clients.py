@@ -39,7 +39,6 @@ from app.schemas import (
 )
 from app.vpn_link import conf_to_vpn_link
 from app.wg import (
-    _allocation_lock,
     add_peer_to_server,
     allocate_ip,
     build_client_config,
@@ -53,6 +52,23 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/clients", tags=["clients"])
 
 limiter = Limiter(key_func=get_remote_address)
+
+# Advisory lock ID for IP allocation serialisation (arbitrary constant).
+_ALLOC_LOCK_ID = 0xA110C10
+
+
+async def _acquire_allocation_lock(db: AsyncSession) -> None:
+    """Acquire a PostgreSQL advisory lock for IP allocation.
+
+    pg_advisory_xact_lock is automatically released on COMMIT/ROLLBACK,
+    so no explicit unlock is needed.  For SQLite (tests), this is a no-op
+    because SQLite serialises writes at the DB level anyway.
+    """
+    dialect = db.bind.dialect.name if db.bind else "unknown"
+    if dialect == "postgresql":
+        from sqlalchemy import text
+        await db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": _ALLOC_LOCK_ID})
+    # For SQLite (used in tests) — no advisory locks, single-writer is fine.
 
 
 # ── Helpers ───────────────────────────────────────────────────────
@@ -200,9 +216,9 @@ async def issue_client(
     client_ip: str = Depends(auth),
 ):
     """Issue a new AmneziaWG client configuration."""
-    async with _allocation_lock:
-        result = await _issue_one(req, db, client_ip)
-        await db.commit()
+    await _acquire_allocation_lock(db)
+    result = await _issue_one(req, db, client_ip)
+    await db.commit()
     return result
 
 
@@ -219,20 +235,20 @@ async def batch_issue_clients(
     errors: list[dict] = []
     extra_used: set[ipaddress.IPv4Address] = set()
 
-    async with _allocation_lock:
-        for i, client_req in enumerate(req.clients):
-            try:
-                result = await _issue_one(client_req, db, client_ip, extra_used)
-                issued.append(result)
-                extra_used.add(ipaddress.IPv4Address(result.vpn_ip))
-            except HTTPException as he:
-                errors.append({"index": i, "name": client_req.name, "error": he.detail})
-            except Exception:
-                errors.append({"index": i, "name": client_req.name, "error": "Provisioning failed"})
-                logger.exception("Batch issue error for %s", client_req.name)
+    await _acquire_allocation_lock(db)
+    for i, client_req in enumerate(req.clients):
+        try:
+            result = await _issue_one(client_req, db, client_ip, extra_used)
+            issued.append(result)
+            extra_used.add(ipaddress.IPv4Address(result.vpn_ip))
+        except HTTPException as he:
+            errors.append({"index": i, "name": client_req.name, "error": he.detail})
+        except Exception:
+            errors.append({"index": i, "name": client_req.name, "error": "Provisioning failed"})
+            logger.exception("Batch issue error for %s", client_req.name)
 
-        if issued:
-            await db.commit()
+    if issued:
+        await db.commit()
     return BatchIssueResponse(issued=issued, errors=errors)
 
 

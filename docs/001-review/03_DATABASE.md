@@ -134,21 +134,14 @@ __table_args__ = (
 
 ---
 
-## DB-6: Нет `connect_timeout` для asyncpg
+## ✅ DB-6: Нет `connect_timeout` для asyncpg — **RESOLVED**
 
-**Файл:** `app/database.py:34-36`
+**Файл:** `app/database.py`
 
-```python
-_engine_kwargs["pool_pre_ping"] = True
-```
-
-`pool_pre_ping` проверяет, что соединение «живое», но нет ограничения на
-время подключения. Если PostgreSQL зависнет (не отвечает на SYN), запрос
-будет ждать **бесконечно** (default asyncpg timeout = None).
-
-**Рекомендация:**
-
+**Решение:**
 ```python
 _engine_kwargs["connect_args"] = {"timeout": 10}  # asyncpg connect timeout
-_engine_kwargs["pool_timeout"] = 5  # wait for pool slot
+_engine_kwargs["pool_timeout"] = 5  # max seconds to wait for a pool slot
 ```
+
+Применяется только для PostgreSQL-ветки (не для SQLite в тестах).

@@ -2,7 +2,7 @@
 
 Security:
 - All values passed to shell are validated against strict regexes
-- IP allocation uses asyncio.Lock to prevent race conditions
+- IP allocation serialised via PostgreSQL advisory lock (multi-worker safe)
 - Path traversal protection in save_client_config_file
 - No user-controlled strings in shell commands without validation
 """
@@ -14,14 +14,12 @@ import ipaddress
 import logging
 import re
 import shlex
+from functools import partial
 from pathlib import Path
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
-
-# Lock for serializing IP allocation + peer addition (prevents race conditions)
-_allocation_lock = asyncio.Lock()
 
 # ── Validation helpers ────────────────────────────────────────────
 
@@ -70,8 +68,12 @@ def get_used_ips_from_config(config_text: str) -> set[ipaddress.IPv4Address]:
 async def read_server_config() -> str:
     """Read the AWG server config, either from local filesystem or via Docker."""
     local_path = Path(settings.awg_config_path)
-    if local_path.exists():
-        return local_path.read_text(encoding="utf-8")
+    loop = asyncio.get_running_loop()
+    exists = await loop.run_in_executor(None, local_path.exists)
+    if exists:
+        return await loop.run_in_executor(
+            None, partial(local_path.read_text, encoding="utf-8")
+        )
     # fallback: read from Docker container
     _validate_interface(settings.awg_interface)
     return await _docker_exec_safe(
@@ -99,8 +101,10 @@ async def allocate_ip(existing_used: set[ipaddress.IPv4Address] | None = None) -
 async def get_server_public_key() -> str:
     """Read the server public key from config or key file."""
     key_file = Path(settings.awg_clients_dir).parent / "wireguard_server_public_key.key"
-    if key_file.exists():
-        return key_file.read_text().strip()
+    loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, key_file.exists):
+        text = await loop.run_in_executor(None, key_file.read_text)
+        return text.strip()
     # Fallback: ask the container
     try:
         _validate_interface(settings.awg_interface)
@@ -212,15 +216,16 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
     safe_psk = shlex.quote(preshared_key)
     await _docker_exec_shell(f"printf '%s' {safe_psk} > {shlex.quote(psk_file)}")
 
-    # Add peer using exec form (no shell needed for wg set)
-    await _docker_exec_safe([
-        "awg", "set", iface, "peer", public_key,
-        "preshared-key", psk_file,
-        "allowed-ips", f"{vpn_ip}/32",
-    ])
-
-    # Clean up temp PSK file
-    await _docker_exec_safe(["rm", "-f", psk_file])
+    try:
+        # Add peer using exec form (no shell needed for wg set)
+        await _docker_exec_safe([
+            "awg", "set", iface, "peer", public_key,
+            "preshared-key", psk_file,
+            "allowed-ips", f"{vpn_ip}/32",
+        ])
+    finally:
+        # Always clean up temp PSK file, even on failure (SEC-5)
+        await _docker_exec_safe(["rm", "-f", psk_file])
 
     # Persist: append [Peer] block to the config file
     peer_block = (
@@ -236,11 +241,19 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
 
     # Also persist locally if the host path exists
     local_conf = Path(settings.awg_config_path)
-    if local_conf.exists():
-        with open(local_conf, "a") as f:
-            f.write(peer_block)
+    loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, local_conf.exists):
+        await loop.run_in_executor(
+            None, partial(_append_text, local_conf, peer_block)
+        )
 
     logger.info("Added peer %s (%s) to %s", public_key[:8], vpn_ip, iface)
+
+
+def _append_text(path: Path, text: str) -> None:
+    """Synchronous helper for appending text to a file (used via run_in_executor)."""
+    with open(path, "a") as f:
+        f.write(text)
 
 
 async def remove_peer_from_server(public_key: str) -> None:
@@ -266,10 +279,15 @@ async def remove_peer_from_server(public_key: str) -> None:
 
     # Also clean the local host copy
     local_conf = Path(settings.awg_config_path)
-    if local_conf.exists():
-        text = local_conf.read_text()
+    loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, local_conf.exists):
+        text = await loop.run_in_executor(
+            None, local_conf.read_text
+        )
         cleaned = _remove_peer_block(text, public_key)
-        local_conf.write_text(cleaned)
+        await loop.run_in_executor(
+            None, partial(local_conf.write_text, cleaned)
+        )
 
     logger.info("Removed peer %s from %s", public_key[:8], iface)
 
@@ -308,7 +326,10 @@ async def save_client_config_file(name: str, config_text: str) -> Path:
         raise ValueError(f"Unsafe client name: {name}")
 
     clients_dir = Path(settings.awg_clients_dir).resolve()
-    clients_dir.mkdir(parents=True, exist_ok=True)
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(
+        None, partial(clients_dir.mkdir, parents=True, exist_ok=True)
+    )
 
     path = (clients_dir / f"{name}.conf").resolve()
 
@@ -316,7 +337,10 @@ async def save_client_config_file(name: str, config_text: str) -> Path:
     if not str(path).startswith(str(clients_dir)):
         raise ValueError(f"Path traversal detected in name: {name}")
 
-    path.write_text(config_text, encoding="utf-8")
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(
+        None, partial(path.write_text, config_text, encoding="utf-8")
+    )
     return path
 
 
@@ -336,8 +360,9 @@ async def delete_client_config_file(name: str) -> bool:
         logger.warning("Path traversal detected in name: %s", name)
         return False
 
-    if path.exists():
-        path.unlink()
+    loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, path.exists):
+        await loop.run_in_executor(None, path.unlink)
         logger.info("Deleted client config file: %s", path)
         return True
     return False

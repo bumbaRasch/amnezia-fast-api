@@ -80,22 +80,11 @@ Uvicorn `--proxy-headers` обновляет `request.client` на основе 
 
 ---
 
-## SEC-5: PSK-файл в `/tmp` контейнера при ошибке не удаляется
+## ✅ SEC-5: PSK-файл в `/tmp` контейнера при ошибке не удаляется — **RESOLVED**
 
-**Файл:** `app/wg.py:216-221`
+**Файл:** `app/wg.py`
 
-```python
-psk_file = f"/tmp/_psk_{safe_ip_tag}"
-await _docker_exec_shell(f"printf '%s' {safe_psk} > {shlex.quote(psk_file)}")
-await _docker_exec_safe(["awg", "set", iface, "peer", public_key, "preshared-key", psk_file, ...])
-await _docker_exec_safe(["rm", "-f", psk_file])
-```
-
-Если `awg set` бросает исключение, `rm -f` не выполняется, и PSK остаётся
-в `/tmp` до перезапуска контейнера.
-
-**Рекомендация:**
-
+**Решение:**
 ```python
 try:
     await _docker_exec_shell(f"printf '%s' {safe_psk} > {shlex.quote(psk_file)}")
@@ -104,5 +93,5 @@ try:
         "preshared-key", psk_file, "allowed-ips", f"{vpn_ip}/32",
     ])
 finally:
-    await _docker_exec_safe(["rm", "-f", psk_file])
+    await _docker_exec_safe(["rm", "-f", psk_file])  # всегда
 ```

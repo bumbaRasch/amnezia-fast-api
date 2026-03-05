@@ -4,6 +4,12 @@
 > Ревизия: post-PG-migration (40/40 тестов)  
 > Автор: senior Python review
 
+## Прогресс исправлений
+
+| Дата | Что закрыто |
+|---|---|
+| 2026-03-05 | CRIT-1, CRIT-2, CRIT-3, DB-6, SEC-5 (Неделя 1 завершена) |
+
 ## Общая оценка
 
 Код написан грамотно: Zero Knowledge архитектура, strict regex валидация,
@@ -13,29 +19,29 @@ constant-time сравнение токенов, path traversal защита, as
 
 ## Статистика
 
-| Серьёзность | Количество | Где описано |
-|---|---|---|
-| CRITICAL (блокирует прод) | 3 | [01_CRITICAL.md](01_CRITICAL.md) |
-| Архитектура / дизайн | 6 | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) |
-| База данных / миграции | 6 | [03_DATABASE.md](03_DATABASE.md) |
-| Безопасность | 5 | [04_SECURITY.md](04_SECURITY.md) |
-| Качество кода | 8 | [05_CODE_QUALITY.md](05_CODE_QUALITY.md) |
-| Тесты | 5 | [06_TESTING.md](06_TESTING.md) |
-| **Итого** | **33** | |
+| Серьёзность | Всего | Осталось | Где описано |
+|---|---|---|---|
+| CRITICAL (блокирует прод) | 3 | **0 ✅** | [01_CRITICAL.md](01_CRITICAL.md) |
+| Архитектура / дизайн | 6 | 6 | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) |
+| База данных / миграции | 6 | **5** | [03_DATABASE.md](03_DATABASE.md) |
+| Безопасность | 5 | **4** | [04_SECURITY.md](04_SECURITY.md) |
+| Качество кода | 8 | 8 | [05_CODE_QUALITY.md](05_CODE_QUALITY.md) |
+| Тесты | 5 | 5 | [06_TESTING.md](06_TESTING.md) |
+| **Итого** | **33** | **28** | |
 
 ## TOP-5 для немедленного исправления
 
-1. **`get_db()` без rollback/finally** → утечка транзакций при ошибках
-2. **`_allocation_lock` — in-process only** → дубликаты IP при >1 worker
-3. **Sync I/O в async функциях** → блокировка event loop
-4. **Нет DB health check** → `/health` не проверяет PostgreSQL
+~~1. **`get_db()` без rollback/finally** → утечка транзакций при ошибках~~ ✅ **DONE**  
+~~2. **`_allocation_lock` — in-process only** → дубликаты IP при >1 worker~~ ✅ **DONE (pg_advisory_xact_lock)**  
+~~3. **Sync I/O в async функциях** → блокировка event loop~~ ✅ **DONE (run_in_executor)**  
+4. **Нет DB health check** → `/health` не проверяет PostgreSQL  
 5. **`uuid.uuid4()` вызывается на каждый запрос даже при наличии X-Request-ID**
 
 ## Приоритизация
 
 ```
-Неделя 1: 01_CRITICAL.md (все 3 пункта)
-Неделя 2: 03_DATABASE.md (#DB-1..#DB-3) + 04_SECURITY.md (#SEC-1..#SEC-2)
-Неделя 3: 02_ARCHITECTURE.md + 05_CODE_QUALITY.md
-Неделя 4: 06_TESTING.md
+✅ Неделя 1: 01_CRITICAL.md (все 3 пункта) + DB-6 + SEC-5
+→  Неделя 2: 03_DATABASE.md (#DB-1..#DB-3) + 04_SECURITY.md (#SEC-1..#SEC-4)
+   Неделя 3: 02_ARCHITECTURE.md + 05_CODE_QUALITY.md
+   Неделя 4: 06_TESTING.md
 ```
