@@ -20,7 +20,7 @@ REST API на FastAPI для массовой выдачи клиентских 
 | Мера | Реализация |
 |------|------------|
 | **Аутентификация** | Bearer-token (SecretStr, hmac.compare_digest — timing-safe) |
-| **IP allowlist** | Настроен через `ALLOWED_IPS` |
+| **IP allowlist** | Настроен через `AUTH_IP_ALLOWLIST_CSV` |
 | **Rate limiting** | fastapi-limiter + Redis — distributed лимиты для issue/batch/default |
 | **CORS** | Отключён по умолчанию; включается через `API_CORS_ORIGINS` |
 | **Trusted Hosts** | `TrustedHostMiddleware` |
@@ -65,7 +65,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | Переменная | Описание | По умолчанию |
 |------------|----------|-------------|
 | `API_BEARER_TOKEN` | **Обязательно.** Токен ≥32 символов | — |
-| `ALLOWED_IPS` | IP-адреса через запятую | _(пусто = все)_ |
+| `AUTH_IP_ALLOWLIST_CSV` | IP-адреса через запятую | _(пусто = все)_ |
 | `API_HOST` | Хост привязки | `127.0.0.1` |
 | `API_PORT` | Порт API | `8000` |
 | `API_CORS_ORIGINS` | CORS origins через запятую | _(пусто = CORS off)_ |

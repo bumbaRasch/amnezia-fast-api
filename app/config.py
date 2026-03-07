@@ -3,7 +3,7 @@
 All ports (API and AWG) are configurable via environment variables.
 Secrets are validated at startup to prevent running with defaults.
 
-CSV fields (ALLOWED_IPS, API_CORS_ORIGINS, API_TRUSTED_HOSTS) are stored as
+CSV fields (AUTH_IP_ALLOWLIST_CSV, API_CORS_ORIGINS_CSV, API_TRUSTED_HOSTS_CSV) are stored as
 plain str to avoid pydantic-settings JSON-parse issues, then exposed as lists
 via @computed_field.
 """
