@@ -14,7 +14,6 @@ import pytest
 from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
 from app.models import Client, ClientStatus
 
-
 # ── Issue ─────────────────────────────────────────────────────────
 
 
@@ -523,9 +522,7 @@ async def test_list_clients_filter_by_user_id(client, mock_wg, auth_headers):
         json={"name": "u1-client2", "user_id": "tg_100"},
     )
 
-    resp = await client.get(
-        "/api/v1/clients?user_id=tg_100", headers=auth_headers
-    )
+    resp = await client.get("/api/v1/clients?user_id=tg_100", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["total"] == 2
@@ -560,9 +557,7 @@ async def test_list_clients_filter_user_id_and_status(client, mock_wg, auth_head
 @pytest.mark.asyncio
 async def test_list_clients_filter_user_id_empty(client, mock_wg, auth_headers):
     """Filtering by a user_id with no clients should return empty list."""
-    resp = await client.get(
-        "/api/v1/clients?user_id=nonexistent", headers=auth_headers
-    )
+    resp = await client.get("/api/v1/clients?user_id=nonexistent", headers=auth_headers)
     assert resp.status_code == 200
     assert resp.json()["total"] == 0
     assert resp.json()["items"] == []
@@ -649,7 +644,9 @@ async def test_issue_with_expires_at(client, mock_wg, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_revoked_ip_becomes_available(client, mock_wg, auth_headers, db_session_factory):
+async def test_revoked_ip_becomes_available(
+    client, mock_wg, auth_headers, db_session_factory
+):
     """After revoking a client, their IP should be freely available for reallocation."""
     from app.models import Client, ClientStatus
 
@@ -669,6 +666,7 @@ async def test_revoked_ip_becomes_available(client, mock_wg, auth_headers, db_se
     # Verify in DB that the revoked client still has the IP but status is revoked
     async with db_session_factory() as db:
         from sqlalchemy import select
+
         result = await db.execute(select(Client).where(Client.id == cid))
         c = result.scalar_one()
         assert c.status == ClientStatus.revoked.value

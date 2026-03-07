@@ -26,6 +26,7 @@ os.environ["EXPIRY_CHECK_INTERVAL"] = "0"  # disable background expiry task in t
 # This ensures the lifespan connects to in-memory fakeredis, not real Redis.
 from unittest.mock import patch as _mock_patch
 import fakeredis
+
 _mock_patch(
     "redis.asyncio.from_url",
     side_effect=lambda *a, **kw: fakeredis.FakeAsyncRedis(),
@@ -37,7 +38,11 @@ from unittest.mock import AsyncMock, patch  # noqa: E402
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)  # noqa: E402
 
 from app.config import settings  # noqa: E402
 from app.database import Base, get_db  # noqa: E402

@@ -30,6 +30,7 @@ from app.services.expiry import expiry_loop
 setup_logging(settings.log_level)
 logger = get_logger(__name__)
 
+
 # ── Lifespan (replaces deprecated on_event) ──────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -87,8 +88,6 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.log_level == "DEBUG" else None,
     lifespan=lifespan,
 )
-
-
 
 
 # ── Global exception handlers — never leak internals ─────────────

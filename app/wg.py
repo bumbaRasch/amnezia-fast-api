@@ -216,8 +216,12 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
     psk_file = f"/tmp/_psk_{safe_ip_tag}"
     # SEC-5: Write PSK via stdin pipe — no shell invocation needed
     proc = await asyncio.create_subprocess_exec(
-        "docker", "exec", "-i", settings.awg_container_name,
-        "tee", psk_file,
+        "docker",
+        "exec",
+        "-i",
+        settings.awg_container_name,
+        "tee",
+        psk_file,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,

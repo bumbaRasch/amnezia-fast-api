@@ -82,20 +82,41 @@ async def setup_rate_limiter() -> aioredis.Redis:
 
     _issue_rl = RateLimiter(
         limiter=_build_limiter(
-            [Rate(settings.rate_limit_issue_times, settings.rate_limit_issue_window * 1000)],
-            conn, script_hash, "awg:rl:issue",
+            [
+                Rate(
+                    settings.rate_limit_issue_times,
+                    settings.rate_limit_issue_window * 1000,
+                )
+            ],
+            conn,
+            script_hash,
+            "awg:rl:issue",
         ),
     )
     _batch_rl = RateLimiter(
         limiter=_build_limiter(
-            [Rate(settings.rate_limit_batch_times, settings.rate_limit_batch_window * 1000)],
-            conn, script_hash, "awg:rl:batch",
+            [
+                Rate(
+                    settings.rate_limit_batch_times,
+                    settings.rate_limit_batch_window * 1000,
+                )
+            ],
+            conn,
+            script_hash,
+            "awg:rl:batch",
         ),
     )
     _default_rl = RateLimiter(
         limiter=_build_limiter(
-            [Rate(settings.rate_limit_default_times, settings.rate_limit_default_window * 1000)],
-            conn, script_hash, "awg:rl:default",
+            [
+                Rate(
+                    settings.rate_limit_default_times,
+                    settings.rate_limit_default_window * 1000,
+                )
+            ],
+            conn,
+            script_hash,
+            "awg:rl:default",
         ),
     )
 
@@ -112,6 +133,7 @@ async def teardown_rate_limiter(conn: aioredis.Redis) -> None:
 
 
 # ── Dependency functions for route `dependencies=[Depends(...)]` ──
+
 
 async def require_issue_limit(request: Request, response: Response) -> None:
     """Rate-limit gate for issue / revoke endpoints."""

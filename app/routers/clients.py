@@ -410,7 +410,9 @@ async def list_clients(
         alias="status",
         description="Filter by status: active, revoked, expired",
     ),
-    user_id: str | None = Query(None, description="Filter by external user ID (e.g. Telegram ID)"),
+    user_id: str | None = Query(
+        None, description="Filter by external user ID (e.g. Telegram ID)"
+    ),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=200, description="Items per page"),
 ):
