@@ -136,7 +136,7 @@ sudo chown -R $USER:$USER /opt/amnezia
 
 # Запустить контейнер AmneziaWG
 docker run -d \
-  --name amnezia-awg \
+  --name amnezia-awg2 \
   --cap-add NET_ADMIN \
   --cap-add SYS_MODULE \
   --sysctl net.ipv4.ip_forward=1 \
@@ -147,8 +147,8 @@ docker run -d \
   amneziavpn/amnezia-wg
 
 # Проверить
-docker ps | grep amnezia-awg
-docker logs amnezia-awg
+docker ps | grep amnezia-awg2
+docker logs amnezia-awg2
 ```
 
 ### Вариант B: Kernel module (максимальная производительность)
@@ -176,10 +176,10 @@ awg --version
 
 ```bash
 # Сгенерировать серверный приватный ключ
-docker exec amnezia-awg sh -c 'awg genkey > /opt/amnezia/awg/server_private.key'
+docker exec amnezia-awg2 sh -c 'awg genkey > /opt/amnezia/awg/server_private.key'
 
 # Получить публичный ключ
-docker exec amnezia-awg sh -c 'cat /opt/amnezia/awg/server_private.key | awg pubkey > /opt/amnezia/awg/wireguard_server_public_key.key'
+docker exec amnezia-awg2 sh -c 'cat /opt/amnezia/awg/server_private.key | awg pubkey > /opt/amnezia/awg/wireguard_server_public_key.key'
 
 # Прочитать публичный ключ (понадобится позже)
 cat /opt/amnezia/awg/wireguard_server_public_key.key
@@ -224,11 +224,11 @@ EOF
 
 ```bash
 # Через Docker-контейнер
-docker exec amnezia-awg awg-quick up /opt/amnezia/awg/awg0.conf
+docker exec amnezia-awg2 awg-quick up /opt/amnezia/awg/awg0.conf
 
 # Проверить что интерфейс поднялся
-docker exec amnezia-awg awg show awg0
-docker exec amnezia-awg ip address show awg0
+docker exec amnezia-awg2 awg show awg0
+docker exec amnezia-awg2 ip address show awg0
 ```
 
 ---
@@ -395,7 +395,7 @@ RATE_LIMIT_BATCH_TIMES=3
 RATE_LIMIT_BATCH_WINDOW=60
 
 # === AWG Server ===
-AWG_CONTAINER_NAME=amnezia-awg
+AWG_CONTAINER_NAME=amnezia-awg2
 AWG_ENDPOINT=<ваш-IP>:443
 AWG_DNS=8.8.8.8
 AWG_SUBNET=10.8.1.0/24
@@ -600,7 +600,7 @@ curl -X POST https://api.yourdomain.com/api/v1/clients/issue \
 
 ```bash
 # На сервере — проверить что peer подключился
-docker exec amnezia-awg awg show awg0
+docker exec amnezia-awg2 awg show awg0
 
 # Через API
 curl -s -H "Authorization: Bearer <ваш-токен>" \
@@ -740,16 +740,16 @@ docker compose logs amnezia-api 2>&1 | head -50
 
 ```bash
 # Статус интерфейса
-docker exec amnezia-awg awg show awg0
+docker exec amnezia-awg2 awg show awg0
 
 # Проверка конфига
-docker exec amnezia-awg cat /opt/amnezia/awg/awg0.conf
+docker exec amnezia-awg2 cat /opt/amnezia/awg/awg0.conf
 
 # Логи контейнера
-docker logs amnezia-awg --tail 50
+docker logs amnezia-awg2 --tail 50
 
 # Тест connectivity
-docker exec amnezia-awg ping -c 3 8.8.8.8
+docker exec amnezia-awg2 ping -c 3 8.8.8.8
 ```
 
 ---
@@ -759,8 +759,8 @@ docker exec amnezia-awg ping -c 3 8.8.8.8
 - [ ] Сервер вне юрисдикции РФ
 - [ ] Docker + Docker Compose установлены
 - [ ] IP forwarding включен (`sysctl net.ipv4.ip_forward`)
-- [ ] AWG 2.0 контейнер запущен (`docker ps | grep amnezia-awg`)
-- [ ] AWG интерфейс поднят (`docker exec amnezia-awg awg show awg0`)
+- [ ] AWG 2.0 контейнер запущен (`docker ps | grep amnezia-awg2`)
+- [ ] AWG интерфейс поднят (`docker exec amnezia-awg2 awg show awg0`)
 - [ ] Серверный публичный ключ сохранён
 - [ ] `.env` создан из `.env.example` с уникальными значениями
 - [ ] `API_BEARER_TOKEN` сгенерирован (≥32 символа)

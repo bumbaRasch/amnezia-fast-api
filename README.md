@@ -75,7 +75,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `RATE_LIMIT_ISSUE_WINDOW` | Окно лимита issue (сек) | `60` |
 | `RATE_LIMIT_BATCH_TIMES` | Кол-во запросов batch за окно | `3` |
 | `RATE_LIMIT_BATCH_WINDOW` | Окно лимита batch (сек) | `60` |
-| `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg` |
+| `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg2` |
 | `AWG_ENDPOINT` | Внешний адрес:порт AWG | `vpn.example.com:443` |
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
 | `AWG_DNS` | DNS для клиентских конфигов | `8.8.8.8` |
@@ -159,7 +159,7 @@ curl "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
 
 ```
 ┌─────────────┐     ┌──────────────────────────┐     ┌─────────────────┐
-│ Telegram Bot │────▶│  FastAPI (:API_PORT)       │────▶│  amnezia-awg    │
+│ Telegram Bot │────▶│  FastAPI (:API_PORT)       │────▶│  amnezia-awg2   │
 │ (внешний)    │     │  /api/v1/                  │     │  (Docker)       │
 └─────────────┘     │  Bearer + IP ACL + Rate    │     │  UDP :443       │
                     │  Limiting + Sec Headers    │     └─────────────────┘

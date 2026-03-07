@@ -8,7 +8,7 @@ ssh xui-serv 'sudo ls -la /opt/amnezia/awg'
 ```
 
 Ожидаемо:
-- Есть `amnezia-awg`, `amnezia-api`, `caddy`
+- Есть `amnezia-awg2`, `amnezia-api`, `caddy`
 - `wg-quick@wg0` = `inactive`, `disabled`
 - В `/opt/amnezia/awg` присутствуют `awg0.conf`, `clients/`, ключи
 
@@ -122,7 +122,7 @@ volumes:
 |------------|----------|--------------|
 | `AWG_ENDPOINT` | Внешний адрес:порт AWG | `vpn.example.com:443` |
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
-| `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg` |
+| `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg2` |
 | `AWG_CONFIG_PATH` | Путь к серверному конфигу | `/opt/amnezia/awg/awg0.conf` |
 | `AWG_CLIENTS_DIR` | Каталог клиентских .conf | `/opt/amnezia/awg/clients` |
 | `AWG_INTERFACE` | Имя WG-интерфейса | `awg0` |
@@ -186,14 +186,14 @@ volumes:
 - Реальные peer-сессии: `wg show` внутри контейнера
 
 ```bash
-ssh xui-serv 'sudo docker exec amnezia-awg wg show'
+ssh xui-serv 'sudo docker exec amnezia-awg2 wg show'
 ```
 
 ## Базовые команды управления
 ```bash
 # AWG контейнер
-ssh xui-serv 'sudo docker restart amnezia-awg'
-ssh xui-serv 'sudo docker logs --tail=100 amnezia-awg'
+ssh xui-serv 'sudo docker restart amnezia-awg2'
+ssh xui-serv 'sudo docker logs --tail=100 amnezia-awg2'
 
 # API контейнер
 ssh xui-serv 'cd /path/to/amnezia-fast-api && docker compose restart amnezia-api'

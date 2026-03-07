@@ -2,12 +2,12 @@
 
 ## Architecture
 
-REST API (FastAPI) for mass-provisioning AmneziaWG 2.0 VPN client configs. Interacts with an `amnezia-awg` Docker container via `docker exec`.
+REST API (FastAPI) for mass-provisioning AmneziaWG 2.0 VPN client configs. Interacts with an `amnezia-awg2` Docker container via `docker exec`.
 
 **Zero Knowledge design**: private keys, PSKs, and config text are generated in memory, returned once on `POST /issue`, then discarded. **Never** stored in DB. GET endpoints return only metadata (`ClientReadResponse`). This is the core security invariant — do not break it. Two separate Pydantic response schemas enforce this: `ClientIssueResponse` (with secrets) vs `ClientReadResponse` (metadata only).
 
 ```
-FastAPI (:8000) → docker exec → amnezia-awg container (UDP :443)
+FastAPI (:8000) → docker exec → amnezia-awg2 container (UDP :443)
          ↓
    PostgreSQL (async via asyncpg)
          ↓

@@ -9,7 +9,7 @@
 
 | Компонент | Детали |
 |-----------|--------|
-| **AWG контейнер** | `amnezia-awg` (`amneziavpn/amneziawg-go:latest`), UDP `:443` |
+| **AWG контейнер** | `amnezia-awg2` (`amneziavpn/amneziawg-go:latest`), UDP `:443` |
 | **Provisioning API** | `amnezia-api` (FastAPI 0.129.0, Python 3.14), TCP `:8000`, Docker Compose |
 | **БД** | PostgreSQL 17 (async via asyncpg) — только метаданные, без секретов |
 | **Конфиг сервера** | `/opt/amnezia/awg/awg0.conf` |

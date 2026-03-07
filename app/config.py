@@ -106,7 +106,7 @@ class Settings(BaseSettings):
     expiry_check_interval: int = 300  # seconds between expiry checks (0 = disabled)
 
     # --- AWG server ---
-    awg_container_name: str = "amnezia-awg"
+    awg_container_name: str = "amnezia-awg2"
     awg_config_path: str = "/opt/amnezia/awg/awg0.conf"
     awg_clients_dir: str = "/opt/amnezia/awg/clients"
     awg_interface: str = "awg0"

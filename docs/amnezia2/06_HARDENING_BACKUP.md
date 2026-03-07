@@ -48,7 +48,7 @@
 ```bash
 # AWG конфиг + ключи
 ssh xui-serv '
-  sudo tar czf /root/amnezia-awg-backup-$(date +%F-%H%M%S).tgz \
+  sudo tar czf /root/amnezia-awg2-backup-$(date +%F-%H%M%S).tgz \
     /opt/amnezia/awg/awg0.conf \
     /opt/amnezia/awg/clients \
     /opt/amnezia/awg/wireguard_psk.key \

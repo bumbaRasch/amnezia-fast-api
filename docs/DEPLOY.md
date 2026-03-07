@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Docker Engine ≥ 24 with Compose V2
-- Running `amnezia-awg` container (UDP :443)
+- Running `amnezia-awg2` container (UDP :443)
 - Domain/IP for the API endpoint
 - Secrets: strong `API_BEARER_TOKEN` (≥ 32 chars) and `PG_PASSWORD`
 
@@ -38,7 +38,7 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
 | `DATABASE_URL` | `postgresql+asyncpg://amnezia_api:changeme@localhost:5432/amnezia` | Override for external DB |
 | `AWG_ENDPOINT` | `vpn.example.com:443` | Public WG endpoint |
 | `AWG_SUBNET` | `10.8.1.0/24` | VPN subnet |
-| `AWG_CONTAINER_NAME` | `amnezia-awg` | Docker container name |
+| `AWG_CONTAINER_NAME` | `amnezia-awg2` | Docker container name |
 | `API_HOST` | `127.0.0.1` | Bind address |
 | `API_PORT` | `8000` | Bind port |
 | `AUTH_IP_ALLOWLIST_CSV` | _(empty = all)_ | Restrict API access by IP |
@@ -70,7 +70,7 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
                     └──┬──┬────┬───┘
                        │  │    │ docker exec
                 ┌──────▼┐ │  ┌─▼───────────┐
-                │postgres│ │  │ amnezia-awg │ (UDP :443)
+                │postgres│ │  │ amnezia-awg2│ (UDP :443)
                 └────────┘ │  └─────────────┘
                      ┌─────▼──┐
                      │ redis  │ (rate limiting)

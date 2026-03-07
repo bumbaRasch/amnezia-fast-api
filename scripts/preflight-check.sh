@@ -69,7 +69,7 @@ fi
 echo ""
 echo "▸ AmneziaWG Container"
 
-AWG_CONTAINER="${AWG_CONTAINER_NAME:-amnezia-awg}"
+AWG_CONTAINER="${AWG_CONTAINER_NAME:-amnezia-awg2}"
 if docker inspect "$AWG_CONTAINER" &>/dev/null; then
     AWG_STATE=$(docker inspect -f '{{.State.Running}}' "$AWG_CONTAINER")
     if [[ "$AWG_STATE" == "true" ]]; then

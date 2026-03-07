@@ -11,17 +11,17 @@ curl -s http://localhost:8000/api/v1/health \
 
 ### 2. Контейнеры живы
 ```bash
-ssh xui-serv 'sudo docker ps --filter name=amnezia-awg --filter name=amnezia-api'
+ssh xui-serv 'sudo docker ps --filter name=amnezia-awg2 --filter name=amnezia-api'
 ```
 
 ### 3. Handshake
 ```bash
-ssh xui-serv 'sudo docker exec amnezia-awg wg show | sed -n "1,120p"'
+ssh xui-serv 'sudo docker exec amnezia-awg2 wg show | sed -n "1,120p"'
 ```
 
 ### 4. Логи без всплесков ошибок
 ```bash
-ssh xui-serv 'sudo docker logs --since=30m amnezia-awg | tail -n 120'
+ssh xui-serv 'sudo docker logs --since=30m amnezia-awg2 | tail -n 120'
 ssh xui-serv 'cd /path/to/amnezia-fast-api && docker compose logs --since=30m amnezia-api | tail -n 120'
 ```
 
@@ -89,8 +89,8 @@ curl -s "http://localhost:8000/api/v1/clients?status=active" \
 ssh xui-serv '
   set -e
   sudo docker pull amneziavpn/amneziawg-go:latest
-  sudo docker stop amnezia-awg
-  sudo docker rm amnezia-awg
+  sudo docker stop amnezia-awg2
+  sudo docker rm amnezia-awg2
   sudo /opt/amnezia/awg/start.sh
 '
 ```

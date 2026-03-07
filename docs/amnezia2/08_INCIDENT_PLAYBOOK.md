@@ -9,7 +9,7 @@
 2. Проверить `docker ps` и логи обоих контейнеров:
    ```bash
    ssh xui-serv 'sudo docker ps --filter name=amnezia'
-   ssh xui-serv 'sudo docker logs --since=15m amnezia-awg | tail -n 100'
+   ssh xui-serv 'sudo docker logs --since=15m amnezia-awg2 | tail -n 100'
    ssh xui-serv 'cd /path/to && docker compose logs --since=15m amnezia-api | tail -n 100'
    ```
 3. Проверить UDP порт `443`:
@@ -69,8 +69,8 @@
 ## Быстрые команды
 ```bash
 # Диагностика
-ssh xui-serv 'sudo docker exec amnezia-awg wg show'
-ssh xui-serv 'sudo docker logs --since=15m amnezia-awg | tail -n 200'
+ssh xui-serv 'sudo docker exec amnezia-awg2 wg show'
+ssh xui-serv 'sudo docker logs --since=15m amnezia-awg2 | tail -n 200'
 ssh xui-serv 'sudo ss -lunp | rg 443'
 ssh xui-serv 'sudo ufw status numbered'
 
