@@ -10,17 +10,17 @@ Revises: 0b540d1bae19
 Create Date: 2026-03-05 20:18:12
 
 """
-from typing import Sequence, Union
 
-from alembic import op
+from collections.abc import Sequence
+
 import sqlalchemy as sa
-
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "4e86f2d32cfd"
-down_revision: Union[str, Sequence[str], None] = "0b540d1bae19"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "0b540d1bae19"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 # Old PG ENUM type (to be dropped)
 _old_enum = sa.Enum("active", "revoked", "expired", name="clientstatus")

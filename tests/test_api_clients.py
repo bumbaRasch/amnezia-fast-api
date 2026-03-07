@@ -286,8 +286,8 @@ async def test_revoke_expired_client_409(
             vpn_ip="10.8.1.88",
             public_key="PUBKEY_EXPIRED_409_TEST_XXXXXXXXX==",
             status=ClientStatus.expired.value,
-            deactivated_at=datetime.datetime.now(datetime.timezone.utc),
-            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            deactivated_at=datetime.datetime.now(datetime.UTC),
+            expires_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=1),
         )
         db.add(c)
@@ -669,7 +669,7 @@ async def test_issue_with_expires_at(client, mock_wg, auth_headers):
     import datetime
 
     future = (
-        datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+        datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
     ).isoformat()
 
     resp = await client.post(

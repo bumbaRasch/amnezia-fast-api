@@ -49,7 +49,7 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=_naming_convention)
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
+async def get_db() -> AsyncGenerator[AsyncSession]:
     """Yield an async DB session with proper rollback on errors.
 
     On exception: explicit rollback before re-raising.

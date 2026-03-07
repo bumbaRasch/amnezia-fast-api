@@ -69,13 +69,13 @@ def generate_s_values() -> dict[str, int]:
     while s1 + 56 == s2:
         s2 = secrets.randbelow(50) + 10
     s3 = secrets.randbelow(50) + 10  # 10-59
-    s4 = secrets.randbelow(20) + 5   # 5-24
+    s4 = secrets.randbelow(20) + 5  # 5-24
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
 def generate_j_values() -> dict[str, int]:
     """Generate Jc/Jmin/Jmax junk packet parameters."""
-    jc = secrets.randbelow(8) + 4     # 4-12
+    jc = secrets.randbelow(8) + 4  # 4-12
     jmin = secrets.randbelow(100) + 50  # 50-150
     jmax = secrets.randbelow(400) + 200  # 200-600 (must be < MTU 1280)
     return {"Jc": jc, "Jmin": jmin, "Jmax": jmax}
@@ -165,13 +165,17 @@ def main() -> None:
         print()
 
     print("# ─── Validation ────────────────────────────────")
-    collision = "OK (no collision)" if s_vals["S1"] + 56 != s_vals["S2"] else "COLLISION!"
+    collision = (
+        "OK (no collision)" if s_vals["S1"] + 56 != s_vals["S2"] else "COLLISION!"
+    )
     print(f"# S1 + 56 = {s_vals['S1'] + 56}, S2 = {s_vals['S2']} → {collision}")
     s4_ok = "OK" if s_vals["S4"] <= 32 else "WARNING: exceeds max!"
     print(f"# S4 = {s_vals['S4']} ≤ 32 → {s4_ok}")
     jmax_ok = "OK" if j_vals["Jmax"] < 1280 else "WARNING: exceeds MTU!"
     print(f"# Jmax = {j_vals['Jmax']} < MTU 1280 → {jmax_ok}")
-    h_type = "ranges (recommended for Russia)" if not args.no_ranges else "single values"
+    h_type = (
+        "ranges (recommended for Russia)" if not args.no_ranges else "single values"
+    )
     print(f"# H1-H4 type: {h_type}")
     for idx, h in enumerate(h_vals, 1):
         print(f"#   H{idx} = {h}")

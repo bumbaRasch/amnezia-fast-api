@@ -415,6 +415,7 @@ def test_vpn_link_roundtrip_with_awg_obfuscation():
 def test_validator_s4_rejects_negative():
     """S4 must be non-negative (u16 transport padding)."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -431,6 +432,7 @@ def test_validator_s4_rejects_negative():
 def test_validator_s1_s2_collision():
     """S1 + 56 == S2 must be rejected."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -448,6 +450,7 @@ def test_validator_s1_s2_collision():
 def test_validator_h_rejects_invalid_format():
     """H values must be 'N' or 'N-M' integer format."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -464,6 +467,7 @@ def test_validator_h_rejects_invalid_format():
 def test_validator_h_accepts_range():
     """H values in range format 'lo-hi' must pass validation."""
     import os
+
     from app.config import Settings
 
     env = {
@@ -478,6 +482,7 @@ def test_validator_h_accepts_range():
 def test_validator_i_rejects_newlines():
     """I-param with newlines must be rejected (config injection)."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -497,6 +502,7 @@ def test_validator_i_rejects_newlines():
 def test_validator_jc_rejects_zero():
     """Jc must be >= 1."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -513,6 +519,7 @@ def test_validator_jc_rejects_zero():
 def test_validator_jc_rejects_over_128():
     """Jc must be <= 128."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -529,6 +536,7 @@ def test_validator_jc_rejects_over_128():
 def test_validator_jmin_rejects_over_1279():
     """Jmin must be <= 1279."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -545,6 +553,7 @@ def test_validator_jmin_rejects_over_1279():
 def test_validator_jmax_rejects_over_1280():
     """Jmax must be <= 1280."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -561,6 +570,7 @@ def test_validator_jmax_rejects_over_1280():
 def test_validator_jmax_must_exceed_jmin():
     """Jmax must be > Jmin (cross-field model validator)."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -581,6 +591,7 @@ def test_validator_jmax_must_exceed_jmin():
 def test_validator_h_rejects_value_below_5():
     """H values 1-4 (original WG message types) must be rejected."""
     import os
+
     from pydantic import ValidationError
 
     env = {
@@ -597,6 +608,7 @@ def test_validator_h_rejects_value_below_5():
 def test_validator_h_accepts_hex():
     """H values in 0x hex format must pass validation."""
     import os
+
     from app.config import Settings
 
     env = {
@@ -611,6 +623,7 @@ def test_validator_h_accepts_hex():
 def test_validator_h_accepts_value_5():
     """Minimum H value (5) must be accepted."""
     import os
+
     from app.config import Settings
 
     env = {

@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
-from app.services.expiry import expire_clients_once
 from app.metrics import CLIENTS_EXPIRED
 from app.models import AuditLog, Client, ClientStatus
+from app.services.expiry import expire_clients_once
 
 
 @pytest.mark.asyncio
@@ -22,7 +22,7 @@ async def test_expire_clients_once_expires_past_due(mock_wg, db_session_factory)
             vpn_ip="10.8.1.99",
             public_key="PUBKEY_EXPIRE_TEST_XXXXXXXXXXXXXX==",
             status=ClientStatus.active.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            expires_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=1),
         )
         db.add(c)
@@ -67,7 +67,7 @@ async def test_expire_clients_once_ignores_future(db_session_factory):
             vpn_ip="10.8.1.98",
             public_key="PUBKEY_FUTURE_TEST_XXXXXXXXXXXXXXX==",
             status=ClientStatus.active.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            expires_at=datetime.datetime.now(datetime.UTC)
             + datetime.timedelta(hours=24),
         )
         db.add(c)
@@ -93,9 +93,9 @@ async def test_expire_clients_once_ignores_already_revoked(db_session_factory):
             vpn_ip="10.8.1.97",
             public_key="PUBKEY_REVOKED_TEST_XXXXXXXXXXXXX==",
             status=ClientStatus.revoked.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            expires_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=1),
-            deactivated_at=datetime.datetime.now(datetime.timezone.utc)
+            deactivated_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=2),
         )
         db.add(c)
@@ -146,7 +146,7 @@ async def test_expire_increments_metrics_counter(mock_wg, db_session_factory):
             vpn_ip="10.8.1.88",
             public_key="PUBKEY_EXPIRE_COUNTER_XXXXXXXXXXX==",
             status=ClientStatus.active.value,
-            expires_at=datetime.datetime.now(datetime.timezone.utc)
+            expires_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=1),
         )
         db.add(c)

@@ -107,7 +107,7 @@ async def get_server_public_key() -> str:
             key_file=str(key_file),
             interface=settings.awg_interface,
         )
-        raise RuntimeError("Server key unavailable")
+        raise RuntimeError("Server key unavailable") from None
 
 
 def build_client_config(

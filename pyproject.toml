@@ -5,3 +5,36 @@ addopts = "-m 'not docker'"
 markers = [
     "docker: tests that require Docker (PostgreSQL via testcontainers)",
 ]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "W",   # pycodestyle warnings
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+]
+# E501 is redundant when using ruff-format (formatter handles code line length;
+# E501 only catches strings/comments the formatter intentionally leaves alone)
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B008"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "Depends", "fastapi.Depends",
+    "Query", "fastapi.Query",
+    "Path", "fastapi.Path",
+    "Body", "fastapi.Body",
+    "Header", "fastapi.Header",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]

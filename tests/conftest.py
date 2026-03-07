@@ -25,6 +25,7 @@ os.environ["EXPIRY_CHECK_INTERVAL"] = "0"  # disable background expiry task in t
 # Patch redis.asyncio.from_url → fakeredis BEFORE app import.
 # This ensures the lifespan connects to in-memory fakeredis, not real Redis.
 from unittest.mock import patch as _mock_patch
+
 import fakeredis
 
 _mock_patch(

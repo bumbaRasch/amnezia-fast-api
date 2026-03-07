@@ -18,12 +18,12 @@ from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import rate_limit
 from app.auth import require_auth
 from app.config import settings
 from app.database import engine
 from app.logging_config import get_logger, setup_logging
 from app.metrics import gauge_updater_loop
-from app import rate_limit
 from app.services.expiry import expiry_loop
 
 # CQ-7: structured JSON logging

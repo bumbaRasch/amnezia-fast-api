@@ -29,6 +29,7 @@ from app.logging_config import get_logger
 from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
 from app.models import AuditLog, Client, ClientStatus
 from app.qr import config_to_qr_svg
+from app.rate_limit import require_batch_limit, require_issue_limit
 from app.schemas import (
     BatchIssueRequest,
     BatchIssueResponse,
@@ -38,7 +39,6 @@ from app.schemas import (
     ClientRevokeRequest,
     PaginatedClientsResponse,
 )
-from app.rate_limit import require_batch_limit, require_issue_limit
 from app.vpn_link import conf_to_vpn_link
 from app.wg import (
     add_peer_to_server,
@@ -338,7 +338,7 @@ async def batch_issue_clients(
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Batch commit failed — changes rolled back",
-            )
+            ) from None
         CLIENTS_ISSUED.inc(len(issued))
     return BatchIssueResponse(issued=issued, errors=errors)
 
@@ -383,7 +383,7 @@ async def revoke_client(
 
     client.status = ClientStatus.revoked.value
     # CQ-5: deactivated_at covers both manual revoke and auto-expire
-    client.deactivated_at = datetime.datetime.now(datetime.timezone.utc)
+    client.deactivated_at = datetime.datetime.now(datetime.UTC)
 
     db.add(
         AuditLog(

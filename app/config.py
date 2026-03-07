@@ -191,7 +191,9 @@ class Settings(BaseSettings):
             lo = _parse_h_endpoint(parts[0])
             hi = _parse_h_endpoint(parts[1]) if len(parts) == 2 else lo
         except ValueError:
-            raise ValueError(f"H value must be integer or range (N-M), got: {v}")
+            raise ValueError(
+                f"H value must be integer or range (N-M), got: {v}"
+            ) from None
         if lo < 5 or hi > _H_MAX:
             raise ValueError(f"H value endpoints must be in [5, {_H_MAX}], got: {v}")
         if hi < lo:

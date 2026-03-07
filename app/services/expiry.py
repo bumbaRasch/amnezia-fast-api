@@ -22,7 +22,7 @@ logger = get_logger(__name__)
 
 async def expire_clients_once() -> int:
     """Find active clients past expires_at, mark them expired. Returns count."""
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     count = 0
     async with async_session() as db:
         result = await db.execute(
