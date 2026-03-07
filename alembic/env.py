@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 # Import our Base and all models so autogenerate detects them
 from app.config import settings
 from app.database import Base
-from app.models import AuditLog, Client  # noqa: F401 — register models with Base
+from app.models import (  # noqa: F401 — register models with Base
+    AuditLog,
+    Client,
+    Server,
+)
 
 config = context.config
 

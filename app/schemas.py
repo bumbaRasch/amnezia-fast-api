@@ -74,6 +74,7 @@ class ClientIssueResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    server_id: int | None = None
     name: str
     user_id: str | None = None
     vpn_ip: str
@@ -96,6 +97,7 @@ class ClientReadResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    server_id: int | None = None
     name: str
     user_id: str | None = None
     vpn_ip: str
@@ -138,6 +140,7 @@ class AuditLogItem(BaseModel):
     id: int
     action: str
     client_name: str | None = None
+    server_id: int | None = None
     details: str | None = None
     ip_address: str | None = None
     created_at: datetime.datetime
