@@ -20,7 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
 
-class ClientStatus(str, enum.Enum):
+class ClientStatus(enum.StrEnum):
     active = "active"
     revoked = "revoked"
     expired = "expired"
