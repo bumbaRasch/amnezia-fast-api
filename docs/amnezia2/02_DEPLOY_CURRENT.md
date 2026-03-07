@@ -120,23 +120,23 @@ volumes:
 ### Сеть & AWG
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
-| `AWG_ENDPOINT` | Внешний адрес:порт AWG | `wgde0.schenkencards.de:45173` |
+| `AWG_ENDPOINT` | Внешний адрес:порт AWG | `vpn.example.com:443` |
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
 | `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg` |
 | `AWG_CONFIG_PATH` | Путь к серверному конфигу | `/opt/amnezia/awg/awg0.conf` |
 | `AWG_CLIENTS_DIR` | Каталог клиентских .conf | `/opt/amnezia/awg/clients` |
 | `AWG_INTERFACE` | Имя WG-интерфейса | `awg0` |
-| `AWG_DNS` | DNS для клиентов | `1.1.1.1` |
-| `AWG_SERVER_LISTEN_PORT` | Listen port | `45173` |
+| `AWG_DNS` | DNS для клиентов | `8.8.8.8` |
+| `AWG_SERVER_LISTEN_PORT` | Listen port | `443` |
 
 ### AWG-обфускация
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
-| `AWG_JC` | Junk packet count | `4` |
-| `AWG_JMIN` | Junk packet min size | `40` |
-| `AWG_JMAX` | Junk packet max size | `70` |
-| `AWG_S1` | Init packet junk size | `55` |
-| `AWG_S2` | Response packet junk size | `24` |
+| `AWG_JC` | Junk packet count | `5` |
+| `AWG_JMIN` | Junk packet min size | `100` |
+| `AWG_JMAX` | Junk packet max size | `500` |
+| `AWG_S1` | Init packet junk size | `50` |
+| `AWG_S2` | Response packet junk size | `40` |
 | `AWG_H1`–`AWG_H4` | Header obfuscation hashes | _(см. .env.example)_ |
 
 ### API Server & Middleware
@@ -159,6 +159,9 @@ volumes:
 | `EXPIRY_CHECK_INTERVAL` | Интервал проверки expiry (сек, 0 = офф) | `300` |
 | `LOG_LEVEL` | Уровень логов (`DEBUG` включает Swagger) | `INFO` |
 | `ENABLE_METRICS` | Включить Prometheus `/metrics` | `true` |
+| `MAX_CLIENTS_PER_USER` | Макс. клиентов на user_id (0 = без лимита) | `5` |
+| `FORWARDED_ALLOW_IPS` | IP прокси для X-Forwarded-For | `172.17.0.1` |
+| `DOCKER_GID` | GID docker сокета | `999` |
 
 Полный список переменных: `app/config.py` → class `Settings`.
 
@@ -179,7 +182,7 @@ volumes:
 - Серверный конфиг: `/opt/amnezia/awg/awg0.conf`
 - БД метаданных: PostgreSQL (без секретов, но с реестром клиентов + аудит)
 - Клиентские .conf: `/opt/amnezia/awg/clients/` (удаляются при revoke/expire)
-- Схема БД: Alembic миграции (`alembic/versions/`) — 3 версии
+- Схема БД: Alembic миграции (`alembic/versions/`) — 4 версии
 - Реальные peer-сессии: `wg show` внутри контейнера
 
 ```bash

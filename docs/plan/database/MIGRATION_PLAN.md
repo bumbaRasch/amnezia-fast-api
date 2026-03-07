@@ -321,7 +321,7 @@ CI: отдельный job `test-migrations` с PostgreSQL 16-alpine service.
  7    3 миграции --autogenerate             alembic/versions/       ✅
  8    main.py: убрать create_all               app/main.py             ✅
  9    Dockerfile: +alembic в image              Dockerfile              ✅
-10    Прогон тестов (57/57)                  —                       ✅
+10    Прогон тестов (82/82)                  —                       ✅
 ```
 
 ---

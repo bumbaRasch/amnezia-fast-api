@@ -9,15 +9,15 @@
 
 | Компонент | Детали |
 |-----------|--------|
-| **AWG контейнер** | `amnezia-awg` (`amneziavpn/amneziawg-go:latest`), UDP `:45173` |
+| **AWG контейнер** | `amnezia-awg` (`amneziavpn/amneziawg-go:latest`), UDP `:443` |
 | **Provisioning API** | `amnezia-api` (FastAPI 0.129.0, Python 3.14), TCP `:8000`, Docker Compose |
 | **БД** | PostgreSQL 17 (async via asyncpg) — только метаданные, без секретов |
 | **Конфиг сервера** | `/opt/amnezia/awg/awg0.conf` |
 | **Клиентские .conf** | `/opt/amnezia/awg/clients/` (удаляются при revoke/expire) |
 | **Caddy** | HTTPS reverse proxy (не участвует в UDP-пути AWG) |
-| **Alembic** | Миграции БД (3 версии: initial → indexes/FK → column renames) |
+| **Alembic** | Миграции БД (4 версии: initial → indexes/FK → column renames → vpn_ip partial unique) |
 | **CI/CD** | GitHub Actions: test + test-migrations + lint + docker (GHCR push) |
-| **Prometheus** | `/metrics` эндпоинт (Bearer auth), 7 кастомных бизнес-метрик + стандартные HTTP |
+| **Prometheus** | `/metrics` эндпоинт (Bearer auth), 12 кастомных метрик (4 counters + 8 gauges) + стандартные HTTP (`awg_api_` namespace) |
 | **wg-quick@wg0** | Отключён |
 
 ## Карта документов
@@ -40,7 +40,7 @@
 - Bearer-token + IP allowlist + rate limiting + security headers
 - Prometheus `/metrics` (auth-protected, вкл./выкл. через `ENABLE_METRICS`)
 - Полный аудит лог всех операций
-- 65 тестов (62 SQLite unit/integration + 3 Docker/PG migration), все зелёные
+- 82 теста (79 SQLite unit/integration + 3 Docker/PG migration), все зелёные
 - CI/CD pipeline (GitHub Actions): lint, test, migration test, Docker build
 
 ## Цели этого playbook

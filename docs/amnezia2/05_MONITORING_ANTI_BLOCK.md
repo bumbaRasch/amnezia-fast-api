@@ -31,9 +31,9 @@ API предоставляет эндпоинт `/metrics` (Prometheus expositio
 ### Стандартные HTTP-метрики (из коробки)
 | Метрика | Тип | Описание |
 |---------|-----|----------|
-| `http_requests_total` | counter | Общее число запросов (method, handler, status) |
-| `http_request_duration_seconds` | histogram | Время обработки запроса |
-| `http_requests_in_progress` | gauge | Текущие in-flight запросы |
+| `awg_api_http_requests_total` | counter | Общее число запросов (method, handler, status) |
+| `awg_api_http_request_duration_seconds` | histogram | Время обработки запроса |
+| `awg_api_http_requests_inprogress` | gauge | Текущие in-flight запросы |
 
 Эндпоинты `/metrics`, `/docs`, `/redoc`, `/openapi.json` **исключены** из инструментирования
 (не создают рекурсивных метрик).
@@ -54,6 +54,15 @@ API предоставляет эндпоинт `/metrics` (Prometheus expositio
 | `vpn_clients{status="active\|revoked\|expired"}` | `status` | Число клиентов по статусу (preferred для дашбордов) |
 | `vpn_ip_pool_total` | — | Всего usable IP-адресов в подсети (без network, broadcast, gateway) |
 | `vpn_ip_pool_available` | — | Свободных IP-адресов в подсети |
+
+#### Operational health metrics
+| Метрика | Тип | Описание |
+|---------|-----|----------|
+| `vpn_gauge_refresh_last_success_timestamp_seconds` | Gauge | Unix-время последнего успешного обновления gauges |
+| `vpn_gauge_refresh_errors_total` | Counter | Кол-во ошибок обновления gauges |
+| `vpn_db_pool_checked_out` | Gauge | Используемых DB-соединений |
+| `vpn_db_pool_overflow` | Gauge | Соединений сверх pool_size |
+| `vpn_db_pool_checkedin` | Gauge | Свободных соединений в пуле |
 
 Фоновая задача `gauge_updater_loop(interval=30)` выполняет единственный `GROUP BY` запрос
 к PostgreSQL и обновляет все gauge-значения. Запускается автоматически при `enable_metrics=True`
@@ -97,6 +106,22 @@ groups:
         annotations:
           summary: "VPN IP pool nearly exhausted ({{ $value }} IPs left)"
 
+      - alert: VpnGaugeRefreshStale
+        expr: time() - vpn_gauge_refresh_last_success_timestamp_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "VPN gauge data is stale (last refresh {{ $value }}s ago)"
+
+      - alert: VpnDbPoolHigh
+        expr: vpn_db_pool_checked_out / (vpn_db_pool_checked_out + vpn_db_pool_checkedin) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DB connection pool >80% in use"
+
       - alert: VpnHighExpireRate
         expr: rate(vpn_clients_expired_total[1h]) > 5
         for: 10m
@@ -139,8 +164,8 @@ curl -sf http://localhost:8000/api/v1/health -H "Authorization: Bearer $TOKEN" |
 
 # Прямая проверка
 ssh xui-serv 'sudo docker exec amnezia-awg wg show'
-ssh xui-serv 'sudo ss -lunp | rg 45173'
-ssh xui-serv 'sudo ufw status | rg 45173'
+ssh xui-serv 'sudo ss -lunp | rg 443'
+ssh xui-serv 'sudo ufw status | rg 443'
 
 # Логи API (expiry checker, ошибки)
 ssh xui-serv 'cd /path/to && docker compose logs --since=1h amnezia-api | grep -i "error\|expire"'

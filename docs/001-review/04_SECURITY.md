@@ -58,12 +58,17 @@ request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
 
 **Решение:**
 ```python
+# SEC-5: Write PSK via stdin pipe — no shell invocation needed
+proc = await asyncio.create_subprocess_exec(
+    "docker", "exec", "-i", settings.awg_container_name,
+    "tee", psk_file,
+    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
+    stderr=asyncio.subprocess.PIPE,
+)
+_, stderr = await proc.communicate(input=preshared_key.encode())
 try:
-    await _docker_exec_shell(f"printf '%s' {safe_psk} > {shlex.quote(psk_file)}")
-    await _docker_exec_safe([
-        "awg", "set", iface, "peer", public_key,
-        "preshared-key", psk_file, "allowed-ips", f"{vpn_ip}/32",
-    ])
+    await _docker_exec_safe(["awg", "set", iface, "peer", public_key,
+        "preshared-key", psk_file, "allowed-ips", f"{vpn_ip}/32"])
 finally:
     await _docker_exec_safe(["rm", "-f", psk_file])  # всегда
 ```

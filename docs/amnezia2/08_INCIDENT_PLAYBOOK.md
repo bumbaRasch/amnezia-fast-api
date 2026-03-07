@@ -12,10 +12,10 @@
    ssh xui-serv 'sudo docker logs --since=15m amnezia-awg | tail -n 100'
    ssh xui-serv 'cd /path/to && docker compose logs --since=15m amnezia-api | tail -n 100'
    ```
-3. Проверить UDP порт `45173`:
+3. Проверить UDP порт `443`:
    ```bash
-   ssh xui-serv 'sudo ss -lunp | rg 45173'
-   ssh xui-serv 'sudo ufw status | rg 45173'
+   ssh xui-serv 'sudo ss -lunp | rg 443'
+   ssh xui-serv 'sudo ufw status | rg 443'
    ```
 4. Проверить DNS A-запись `wgde0.schenkencards.de`.
 5. Если не восстановилось за 10 минут: переключить клиентов на резервный порт/узел.
@@ -71,7 +71,7 @@
 # Диагностика
 ssh xui-serv 'sudo docker exec amnezia-awg wg show'
 ssh xui-serv 'sudo docker logs --since=15m amnezia-awg | tail -n 200'
-ssh xui-serv 'sudo ss -lunp | rg 45173'
+ssh xui-serv 'sudo ss -lunp | rg 443'
 ssh xui-serv 'sudo ufw status numbered'
 
 # API

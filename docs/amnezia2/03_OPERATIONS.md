@@ -81,7 +81,7 @@ curl -X POST http://localhost:8000/api/v1/clients/batch-issue \
 ### Список активных клиентов
 ```bash
 curl -s "http://localhost:8000/api/v1/clients?status=active" \
-  -H "Authorization: Bearer $TOKEN" | jq '.[].name'
+  -H "Authorization: Bearer $TOKEN" | jq '.items[].name'
 ```
 
 ## Обновление AWG контейнера

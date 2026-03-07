@@ -6,7 +6,7 @@
 ┌─────────────┐     ┌──────────────────────────────┐     ┌──────────────────┐
 │ Telegram Bot │────▶│  amnezia-api (FastAPI :8000)  │────▶│  amnezia-awg     │
 │ (внешний)    │     │  Bearer + IP ACL + Rate Limit │     │  (Docker)        │
-└─────────────┘     │  Security Headers + Audit    │     │  UDP :45173      │
+└─────────────┘     │  Security Headers + Audit    │     │  UDP :443        │
                     │  PostgreSQL (async asyncpg)  │     └──────────────────┘
                     │  Prometheus /metrics (auth)  │
   ┌───────────┐     │  Expiry checker (background) │
@@ -22,13 +22,13 @@
 
 | Контейнер | Роль | Порт |
 |-----------|------|------|
-| `amnezia-awg` | WireGuard data-plane (обфусцированный AWG 2.0) | UDP `45173` |
+| `amnezia-awg` | WireGuard data-plane (обфусцированный AWG 2.0) | UDP `443` |
 | `amnezia-api` | Provisioning control-plane (FastAPI + PostgreSQL + Redis) | TCP `8000` |
 | `amnezia-redis` | Rate limiting backend (Lua scripts, sorted sets) | TCP `6379` |
 | Caddy | HTTPS reverse proxy (не участвует в AWG) | TCP `443` |
 
 ## Сетевая модель
-- Клиент → UDP `45173` → `amnezia-awg` → маршрутизация/маскарадинг.
+- Клиент → UDP `443` → `amnezia-awg` → маршрутизация/маскарадинг.
 - Клиенту выдается уникальный ключ X25519 + уникальный `Address` из пула.
 - Full-tunnel или split-tunnel задается в `AllowedIPs` клиента.
 - AWG-обфускация: Jc/Jmin/Jmax/S1/S2/H1-H4 параметры в каждом клиентском конфиге.
@@ -69,10 +69,10 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Container escape | Non-root user (UID 1001), read-only fs, `no-new-privileges`, tmpfs |
 | Expired clients | Background expiry checker (каждые `EXPIRY_CHECK_INTERVAL` сек) |
 | Leaked .conf | Файл удаляется при revoke/expire |
-| Observability | Prometheus `/metrics` с Bearer-auth: 3 HTTP-метрики + 7 бизнес-метрик (counters + gauges + IP pool capacity) |
+| Observability | Prometheus `/metrics` с Bearer-auth: 3 HTTP-метрики (`awg_api_` namespace) + 12 кастомных метрик (4 counters + 8 gauges, вкл. DB pool + staleness) |
 
 ## Принципы надёжности (практика 2026)
-- Минимум зависимостей (16 Python packages).
+- Минимум зависимостей (17 Python packages).
 - Быстро ротировать endpoint/порт при деградации DPI.
 - Иметь 2-3 резервных порта/хоста в warm-standby.
 - Полный аудит лог (issue/revoke/expire) с IP записывающего.

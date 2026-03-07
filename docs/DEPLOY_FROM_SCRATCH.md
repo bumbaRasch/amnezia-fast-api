@@ -339,7 +339,8 @@ cd /opt/amnezia-api
 /opt/amnezia-api/
 ├── app/              # FastAPI приложение
 ├── alembic/          # Миграции БД
-├── tests/            # Тесты (74 шт.)
+├── tests/            # Тесты (82 шт.: 79 non-Docker + 3 Docker/PG)
+├── scripts/          # Утилиты (preflight-check.sh, generate-awg-params.py)
 ├── docker-compose.yml
 ├── Dockerfile
 ├── .env.example
@@ -476,12 +477,12 @@ curl -s -H "Authorization: Bearer <ваш-токен>" \
 Ожидаемый ответ:
 ```json
 {
-    "status": "healthy",
-    "database": "ok",
-    "awg_container": "running",
-    "awg_interface": "awg0",
+    "status": "ok",
+    "container_running": true,
     "active_peers": 0,
-    "free_ips": 252
+    "free_ips": 252,
+    "db_ok": true,
+    "version": "1.0.0"
 }
 ```
 
@@ -620,8 +621,17 @@ API экспортирует метрики на `/metrics`:
 | `vpn_clients_issued_total` | Counter | Всего выданных клиентов |
 | `vpn_clients_revoked_total` | Counter | Всего отозванных |
 | `vpn_clients_expired_total` | Counter | Автоматически истёкших |
+| `vpn_gauge_refresh_errors_total` | Counter | Ошибок обновления gauge-метрик |
 | `vpn_clients_active` | Gauge | Текущие активные клиенты |
+| `vpn_clients{status="..."}` | Gauge | Клиенты по статусу (active/revoked/expired) |
 | `vpn_ip_pool_available` | Gauge | Свободные IP-адреса |
+| `vpn_ip_pool_total` | Gauge | Всего usable IP в подсети |
+| `vpn_gauge_refresh_last_success_timestamp_seconds` | Gauge | Время последнего обновления gauge |
+| `vpn_db_pool_checked_out` | Gauge | Используемых DB-соединений |
+| `vpn_db_pool_overflow` | Gauge | Соединений сверх pool_size |
+| `vpn_db_pool_checkedin` | Gauge | Свободных в пуле БД |
+| `awg_api_http_request_duration_seconds` | Histogram | Время обработки HTTP-запроса |
+| `awg_api_http_requests_inprogress` | Gauge | Текущие in-flight запросы |
 
 ### 11.2 Бэкап PostgreSQL
 
@@ -759,7 +769,7 @@ docker exec amnezia-awg ping -c 3 8.8.8.8
 - [ ] Параметры обфускации в `.env` совпадают с `awg0.conf`
 - [ ] `DOCKER_GID` совпадает с `stat -c '%g' /var/run/docker.sock`
 - [ ] `docker compose up -d --build` → все 3 контейнера healthy
-- [ ] Health endpoint возвращает `"status": "healthy"`
+- [ ] Health endpoint возвращает `"status": "ok"`
 - [ ] Тестовый клиент подключается и получает интернет
 - [ ] Nginx + HTTPS настроен (production)
 - [ ] UFW: открыты только 22/tcp, 443/udp, (443/tcp для HTTPS API)

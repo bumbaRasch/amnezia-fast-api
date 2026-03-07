@@ -72,4 +72,4 @@
 - `app/models.py`: добавлен `Index("uq_clients_name_active", "name", unique=True, postgresql_where=..., sqlite_where=...)` — partial unique index теперь явно в ORM metadata (тест `test_schema_matches_orm_after_upgrade` стал зелёным)
 - `app/routers/clients.py`: добавлен `except IntegrityError` вокруг `db.flush()` в `_issue_one()` → 409 вместо 500 при race condition; тест `test_concurrent_issue_same_name` упрощён до строгого `[201, 409]`
 
-**Итог: 57/57 тестов зелёных** (54 SQLite + 3 Docker/PG)
+**Итог: 82/82 тестов зелёных** (79 SQLite + 3 Docker/PG)

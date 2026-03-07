@@ -7,7 +7,7 @@ REST API (FastAPI) for mass-provisioning AmneziaWG 2.0 VPN client configs. Inter
 **Zero Knowledge design**: private keys, PSKs, and config text are generated in memory, returned once on `POST /issue`, then discarded. **Never** stored in DB. GET endpoints return only metadata. This is the core security invariant — do not break it.
 
 ```
-FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
+FastAPI (:8000) → docker exec → amnezia-awg container (UDP :443)
          ↓
    PostgreSQL (async via asyncpg)
          ↓
@@ -31,10 +31,11 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 | `app/schemas.py` | Pydantic v2 models. Uses `ConfigDict(from_attributes=True)` for ORM mapping |
 | `app/models.py` | SQLAlchemy 2.0 async ORM. `Client` + `AuditLog`. Status is `String(16)` + CHECK constraint (not PG ENUM) |
 | `app/config.py` | pydantic-settings `Settings` class. All env vars, validators, computed fields |
-| `app/metrics.py` | Custom Prometheus business metrics: 3 counters + 4 gauges + background refresh loop |
+| `app/metrics.py` | Custom Prometheus business metrics: 4 counters + 8 gauges (incl. staleness timestamp, DB pool) + background refresh loop. HTTP metrics use `awg_api_` namespace prefix |
 | `app/qr.py` | QR code SVG generation for client configs |
 | `app/vpn_link.py` | `vpn://` deep-link encoding/decoding for mobile apps |
 | `app/rate_limit.py` | Redis-backed rate limiting: `setup_rate_limiter()`, `teardown_rate_limiter()`, `require_issue_limit`, `require_batch_limit` dependencies |
+| `scripts/` | `generate-awg-params.py` (obfuscation tuning), `preflight-check.sh` (pre-deploy validation) |
 
 ## Conventions & patterns
 
@@ -51,7 +52,7 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 ## Testing
 
 ```bash
-python -m pytest tests/ -v --tb=short    # 74 tests (non-Docker), ~2s
+python -m pytest tests/ -v --tb=short    # 79 tests (non-Docker), ~2.3s
 ```
 
 - **In-memory SQLite** (`sqlite+aiosqlite://`) via `conftest.py` — no Docker/PG needed for tests

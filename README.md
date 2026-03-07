@@ -104,6 +104,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `GET` | `/api/v1/clients/{id}` | Детали клиента (без секретов) |
 | `POST` | `/api/v1/clients/{id}/revoke` | Ревокация клиента |
 | `GET` | `/api/v1/audit` | Журнал аудита (с пагинацией) |
+| `GET` | `/metrics` | Prometheus-метрики (Bearer auth, `awg_api_` namespace) |
 
 ## Примеры запросов
 
@@ -160,7 +161,7 @@ curl "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
 ┌─────────────┐     ┌──────────────────────────┐     ┌─────────────────┐
 │ Telegram Bot │────▶│  FastAPI (:API_PORT)       │────▶│  amnezia-awg    │
 │ (внешний)    │     │  /api/v1/                  │     │  (Docker)       │
-└─────────────┘     │  Bearer + IP ACL + Rate    │     │  UDP :45173     │
+└─────────────┘     │  Bearer + IP ACL + Rate    │     │  UDP :443       │
                     │  Limiting + Sec Headers    │     └─────────────────┘
                     │  PostgreSQL + Redis (RL)   │
                     └──────────────────────────┘
@@ -178,8 +179,8 @@ curl "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
 3. **PostgreSQL** — async БД для реестра клиентов и аудита (pg_advisory_xact_lock для IP)
 4. **Redis** — distributed rate limiting через fastapi-limiter + Lua scripts
 5. **Двойная персистенция** — peer добавляется И в runtime (`wg set`), И в конфиг-файл
-5. **vpn:// deep-links** — формат AmneziaVPN клиента (zlib + base64url)
-6. **Timing-safe auth** — hmac.compare_digest предотвращает timing attacks
+6. **vpn:// deep-links** — формат AmneziaVPN клиента (zlib + base64url)
+7. **Timing-safe auth** — hmac.compare_digest предотвращает timing attacks
 
 ## Тесты
 

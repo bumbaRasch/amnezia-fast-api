@@ -31,10 +31,9 @@
 При race condition возможны дубли.
 
 **Решение:**
-- Partial unique index `uq_clients_name_active` создаётся в Alembic-миграции
-  как raw SQL: `CREATE UNIQUE INDEX uq_clients_name_active ON clients (name) WHERE status = 'active'`.
-- Индекс PostgreSQL-only (не помещён в `__table_args__`, чтобы не ломать SQLite-тесты).
-- Application-level проверка в `_issue_one()` остаётся для всех диалектов.
+- Partial unique index `uq_clients_name_active` в ORM: `Index("uq_clients_name_active", "name", unique=True, postgresql_where=..., sqlite_where=...)` в `__table_args__`.
+- Создаётся в Alembic-миграции `4e86f2d32cfd`.
+- Application-level проверка в `_issue_one()` + `except IntegrityError` → 409 при race condition.
 
 ---
 

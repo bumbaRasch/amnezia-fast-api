@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Docker Engine ≥ 24 with Compose V2
-- Running `amnezia-awg` container (UDP :45173)
+- Running `amnezia-awg` container (UDP :443)
 - Domain/IP for the API endpoint
 - Secrets: strong `API_BEARER_TOKEN` (≥ 32 chars) and `PG_PASSWORD`
 
@@ -36,7 +36,7 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
 | Variable | Default | Description |
 |---|---|---|
 | `DATABASE_URL` | `postgresql+asyncpg://amnezia_api:changeme@localhost:5432/amnezia` | Override for external DB |
-| `AWG_ENDPOINT` | `wgde0.schenkencards.de:45173` | Public WG endpoint |
+| `AWG_ENDPOINT` | `vpn.example.com:443` | Public WG endpoint |
 | `AWG_SUBNET` | `10.8.1.0/24` | VPN subnet |
 | `AWG_CONTAINER_NAME` | `amnezia-awg` | Docker container name |
 | `API_HOST` | `127.0.0.1` | Bind address |
@@ -44,9 +44,19 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
 | `AUTH_IP_ALLOWLIST_CSV` | _(empty = all)_ | Restrict API access by IP |
 | `LOG_LEVEL` | `INFO` | `DEBUG` enables /docs |
 | `EXPIRY_CHECK_INTERVAL` | `300` | Auto-expire check (seconds, 0 = off) |
-| `REDIS_URL` | `redis://redis:6379/0` | Redis URL for rate limiting |
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis URL for rate limiting |
 | `RATE_LIMIT_ISSUE_TIMES` | `10` | Max issue requests per window |
 | `RATE_LIMIT_ISSUE_WINDOW` | `60` | Window in seconds |
+| `RATE_LIMIT_BATCH_TIMES` | `3` | Batch requests per window |
+| `RATE_LIMIT_BATCH_WINDOW` | `60` | Batch window in seconds |
+| `RATE_LIMIT_DEFAULT_TIMES` | `60` | Default requests per window |
+| `RATE_LIMIT_DEFAULT_WINDOW` | `60` | Default window in seconds |
+| `MAX_CLIENTS_PER_USER` | `5` | Max active clients per user_id (0 = unlimited) |
+| `ENABLE_METRICS` | `true` | Prometheus /metrics endpoint |
+| `DB_POOL_SIZE` | `5` | Connection pool size |
+| `DB_MAX_OVERFLOW` | `10` | Extra connections under load |
+| `DOCKER_GID` | `999` | Docker socket GID |
+| `FORWARDED_ALLOW_IPS` | `172.17.0.1` | Trusted proxy IP for X-Forwarded-For |
 
 ## 3. Architecture
 
@@ -60,7 +70,7 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
                     └──┬──┬────┬───┘
                        │  │    │ docker exec
                 ┌──────▼┐ │  ┌─▼───────────┐
-                │postgres│ │  │ amnezia-awg │ (UDP :45173)
+                │postgres│ │  │ amnezia-awg │ (UDP :443)
                 └────────┘ │  └─────────────┘
                      ┌─────▼──┐
                      │ redis  │ (rate limiting)
@@ -141,7 +151,7 @@ tar czf awg_backup_$(date +%F).tar.gz /opt/amnezia/awg/
 
 ```bash
 curl -s http://localhost:8000/api/v1/health
-# Returns: {"status": "ok", "db": "ok", ...}
+# Returns: {"status": "ok", "container_running": true, "active_peers": 0, "free_ips": 252, "db_ok": true, "version": "1.0.0"}
 # Returns: {"status": "degraded", ...} if DB or container down
 ```
 

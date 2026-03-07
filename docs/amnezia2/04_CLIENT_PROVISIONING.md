@@ -93,7 +93,7 @@ curl -X POST http://localhost:8000/api/v1/clients/5/revoke \
 Автоматически:
 - Удаляется peer из runtime + config (best-effort, не блокирует при ошибке Docker)
 - Удаляется `.conf` файл с приватным ключом
-- `status` → `revoked`, `revoked_at` проставляется
+- `status` → `revoked`, `deactivated_at` проставляется
 - Запись в audit log
 
 Повторная ревокация или ревокация expired клиента → 409.
@@ -116,12 +116,12 @@ curl -X POST http://localhost:8000/api/v1/clients/issue \
 [Interface]
 PrivateKey = <CLIENT_PRIVATE_KEY>
 Address = <CLIENT_IP>/32
-DNS = 1.1.1.1
-Jc = 4
-Jmin = 40
-Jmax = 70
-S1 = 55
-S2 = 24
+DNS = 8.8.8.8
+Jc = 5
+Jmin = 100
+Jmax = 500
+S1 = 50
+S2 = 40
 H1 = 956725763
 H2 = 1815549167
 H3 = 3739528785
@@ -130,7 +130,7 @@ H4 = 1269349381
 [Peer]
 PublicKey = <SERVER_PUBLIC_KEY>
 PresharedKey = <PSK>
-Endpoint = wgde0.schenkencards.de:45173
+Endpoint = vpn.example.com:443
 AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 ```
