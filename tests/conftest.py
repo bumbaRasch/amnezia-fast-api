@@ -250,3 +250,56 @@ async def mock_wg():
     yield mocks
     for p in patches.values():
         p.stop()
+
+
+# ── Multi-server helpers ──────────────────────────────────────────
+
+
+class MockTransport:
+    """In-memory transport implementing the ServerTransport protocol.
+
+    All methods are ``AsyncMock`` instances — assertions like
+    ``transport.exec_safe.assert_awaited_once_with(...)`` work out of the box.
+    """
+
+    def __init__(self, *, alive: bool = True) -> None:
+        self.exec_safe = AsyncMock(return_value="")
+        self.exec_shell = AsyncMock(return_value="")
+        self.read_file = AsyncMock(return_value="")
+        self.write_file = AsyncMock()
+        self.append_file = AsyncMock()
+        self.file_exists = AsyncMock(return_value=False)
+        self.is_alive = AsyncMock(return_value=alive)
+
+
+@pytest_asyncio.fixture
+async def server_factory(db_session_factory):
+    """Factory-as-fixture: create real Server rows with sane defaults.
+
+    Usage::
+
+        server_a = await server_factory(name="srv-a", subnet="10.1.0.0/24")
+        server_b = await server_factory(name="srv-b", subnet="10.2.0.0/24")
+    """
+
+    async def _create(**overrides) -> Server:
+        from app.models import Server as ServerModel
+
+        defaults = {
+            "name": "factory-server",
+            "ssh_host": "localhost",
+            "awg_endpoint": "vpn.test.com:443",
+            "subnet": "10.8.1.0/24",
+            "cached_public_key": "MOCK_SERVER_PUB_KEY_BASE64_AAAAAAAAAAAAA=",
+            "capacity": 253,
+            "is_active": True,
+        }
+        defaults.update(overrides)
+        async with db_session_factory() as db:
+            server = ServerModel(**defaults)
+            db.add(server)
+            await db.commit()
+            await db.refresh(server)
+            return server
+
+    return _create

@@ -636,3 +636,76 @@ def test_validator_h_accepts_value_5():
     with patch.dict(os.environ, env):
         s = Settings()
     assert s.awg_h1 == "5"
+
+
+# ── build_client_config with server-specific params ───────────────
+
+
+def test_build_client_config_custom_server_params():
+    """build_client_config should use server-specific obfuscation params."""
+    from app.wg import build_client_config
+
+    custom_params = _test_params(
+        jc=10,
+        jmin=200,
+        jmax=800,
+        s1=111,
+        s2=222,
+        endpoint="custom-vpn.de:51820",
+    )
+    conf = build_client_config(
+        private_key="PRIV",
+        address="10.9.0.5",
+        server_public_key="SPUB",
+        preshared_key="PSK",
+        params=custom_params,
+    )
+    assert "Jc = 10" in conf
+    assert "Jmin = 200" in conf
+    assert "Jmax = 800" in conf
+    assert "S1 = 111" in conf
+    assert "S2 = 222" in conf
+    assert "Endpoint = custom-vpn.de:51820" in conf
+    assert "Address = 10.9.0.5/32" in conf
+
+
+def test_build_client_config_cps_i_chain():
+    """When I1 is non-empty, all I-params should appear in config."""
+    from app.wg import build_client_config
+
+    cps_params = _test_params(
+        i1="cps-sig-1",
+        i2="cps-sig-2",
+        i3="cps-sig-3",
+        i4="",
+        i5="",
+    )
+    conf = build_client_config(
+        private_key="PRK",
+        address="10.8.1.10",
+        server_public_key="SPK",
+        preshared_key="PSK",
+        params=cps_params,
+    )
+    assert "I1 = cps-sig-1" in conf
+    assert "I2 = cps-sig-2" in conf
+    assert "I3 = cps-sig-3" in conf
+    # I4 and I5 are empty — should not appear
+    assert "I4" not in conf
+    assert "I5" not in conf
+
+
+def test_build_client_config_no_cps_when_i1_empty():
+    """When I1 is empty, no I-params should appear at all."""
+    from app.wg import build_client_config
+
+    params = _test_params(i1="", i2="should-be-ignored")
+    conf = build_client_config(
+        private_key="PRK",
+        address="10.8.1.11",
+        server_public_key="SPK",
+        preshared_key="PSK",
+        params=params,
+    )
+    assert "I1" not in conf
+    assert "I2" not in conf

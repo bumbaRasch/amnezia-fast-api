@@ -170,3 +170,115 @@ async def test_expire_increments_metrics_counter(mock_wg, db_session_factory):
     assert count == 1
     after = CLIENTS_EXPIRED._value.get()
     assert after == before + 1
+
+
+# ── Multi-server expiry ──────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_expire_multi_server_clients(mock_wg, server_factory, db_session_factory):
+    """Expiry should work for clients across multiple servers."""
+    srv_b = await server_factory(name="srv-expiry-b", subnet="10.9.0.0/24")
+
+    async with db_session_factory() as db:
+        for srv_id, name, ip, pk in [
+            (1, "exp-a", "10.8.1.200", "PK_MULTI_EXP_A_XXXXXXXXXXXXXX=="),
+            (srv_b.id, "exp-b", "10.9.0.200", "PK_MULTI_EXP_B_XXXXXXXXXXXXXX=="),
+        ]:
+            db.add(
+                Client(
+                    name=name,
+                    vpn_ip=ip,
+                    public_key=pk,
+                    status=ClientStatus.active.value,
+                    server_id=srv_id,
+                    expires_at=datetime.datetime.now(datetime.UTC)
+                    - datetime.timedelta(hours=1),
+                )
+            )
+        await db.commit()
+
+    with (
+        patch(
+            "app.services.expiry.remove_peer_from_server", new_callable=AsyncMock
+        ) as mock_remove,
+        patch(
+            "app.services.expiry.delete_client_config_file",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+        patch("app.services.expiry.async_session", db_session_factory),
+    ):
+        count = await expire_clients_once()
+
+    assert count == 2
+    assert mock_remove.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_expire_legacy_client_no_server(db_session_factory):
+    """Client with server_id=None (legacy) should still be marked expired."""
+    async with db_session_factory() as db:
+        db.add(
+            Client(
+                name="legacy-exp",
+                vpn_ip="10.8.1.250",
+                public_key="PK_LEGACY_EXP_XXXXXXXXXXXXXXXX==",
+                status=ClientStatus.active.value,
+                server_id=None,
+                expires_at=datetime.datetime.now(datetime.UTC)
+                - datetime.timedelta(hours=1),
+            )
+        )
+        await db.commit()
+
+    with patch("app.services.expiry.async_session", db_session_factory):
+        count = await expire_clients_once()
+
+    assert count == 1
+
+    async with db_session_factory() as db:
+        result = await db.execute(select(Client).where(Client.name == "legacy-exp"))
+        client = result.scalar_one()
+        assert client.status == ClientStatus.expired.value
+
+
+@pytest.mark.asyncio
+async def test_expire_transport_failure_still_marks_expired(
+    mock_wg, db_session_factory
+):
+    """If remove_peer_from_server raises, client should still be expired."""
+    async with db_session_factory() as db:
+        db.add(
+            Client(
+                name="exp-fail",
+                vpn_ip="10.8.1.199",
+                public_key="PK_EXP_FAIL_XXXXXXXXXXXXXXXXXX==",
+                status=ClientStatus.active.value,
+                server_id=1,
+                expires_at=datetime.datetime.now(datetime.UTC)
+                - datetime.timedelta(hours=1),
+            )
+        )
+        await db.commit()
+
+    with (
+        patch(
+            "app.services.expiry.remove_peer_from_server",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("transport down"),
+        ),
+        patch(
+            "app.services.expiry.delete_client_config_file",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("transport down"),
+        ),
+        patch("app.services.expiry.async_session", db_session_factory),
+    ):
+        count = await expire_clients_once()
+
+    assert count == 1
+    async with db_session_factory() as db:
+        result = await db.execute(select(Client).where(Client.name == "exp-fail"))
+        client = result.scalar_one()
+        assert client.status == ClientStatus.expired.value

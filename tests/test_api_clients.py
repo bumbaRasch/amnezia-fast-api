@@ -720,3 +720,76 @@ async def test_revoked_ip_becomes_available(
         c = result.scalar_one()
         assert c.status == ClientStatus.revoked.value
         assert c.vpn_ip == original_ip
+
+
+# ── Multi-server fields in responses ──────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_issue_response_contains_server_fields(client, mock_wg, auth_headers):
+    """Issue response must include server_id and server_name."""
+    resp = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "srv-field-test"},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert "server_id" in data
+    assert data["server_id"] is not None
+    assert "server_name" in data
+    assert data["server_name"] == "test-server"
+
+
+@pytest.mark.asyncio
+async def test_get_client_contains_server_fields(client, mock_wg, auth_headers):
+    """GET /clients/:id must include server_id and server_name."""
+    resp = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "get-srv-field"},
+    )
+    cid = resp.json()["id"]
+    get_resp = await client.get(f"/api/v1/clients/{cid}", headers=auth_headers)
+    assert get_resp.status_code == 200
+    data = get_resp.json()
+    assert "server_id" in data
+    assert "server_name" in data
+
+
+@pytest.mark.asyncio
+async def test_list_clients_contain_server_fields(client, mock_wg, auth_headers):
+    """GET /clients response items must include server_id and server_name."""
+    await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "list-srv-field"},
+    )
+    resp = await client.get("/api/v1/clients", headers=auth_headers)
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert len(items) >= 1
+    assert "server_id" in items[0]
+    assert "server_name" in items[0]
+
+
+@pytest.mark.asyncio
+async def test_batch_issue_responses_contain_server_fields(
+    client, mock_wg, auth_headers
+):
+    """Batch-issue response items must include server_id and server_name."""
+    resp = await client.post(
+        "/api/v1/clients/batch-issue",
+        headers=auth_headers,
+        json={
+            "clients": [
+                {"name": "batch-srv-a"},
+                {"name": "batch-srv-b"},
+            ]
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    for item in data["issued"]:
+        assert "server_id" in item
+        assert "server_name" in item
