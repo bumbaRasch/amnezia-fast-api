@@ -93,9 +93,8 @@ async def refresh_gauges() -> None:
 
     Imports are deferred to avoid circular dependencies with database/models.
     """
-    from app.config import settings
     from app.database import async_session, engine
-    from app.models import Client, ClientStatus
+    from app.models import Client, ClientStatus, Server
 
     try:
         async with async_session() as db:
@@ -117,14 +116,27 @@ async def refresh_gauges() -> None:
             CLIENTS_BY_STATUS.labels(status="revoked").set(revoked_count)
             CLIENTS_BY_STATUS.labels(status="expired").set(expired_count)
 
-            # IP pool capacity
-            net = ipaddress.IPv4Network(settings.awg_subnet, strict=False)
-            total_hosts = net.num_addresses - 2  # exclude network & broadcast
-            usable = total_hosts - 1  # −1 for gateway (.1)
-            IP_POOL_TOTAL.set(usable)
+            # IP pool capacity — aggregate across all active servers
+            servers_result = await db.execute(
+                select(Server.id, Server.subnet).where(Server.is_active.is_(True))
+            )
+            total_usable = 0
+            total_used = 0
+            for server_id, subnet in servers_result.all():
+                net = ipaddress.IPv4Network(subnet, strict=False)
+                total_usable += net.num_addresses - 3  # -network -broadcast -gateway
+                per_server = (
+                    await db.execute(
+                        select(func.count(Client.id)).where(
+                            Client.server_id == server_id,
+                            Client.status == ClientStatus.active.value,
+                        )
+                    )
+                ).scalar_one()
+                total_used += per_server
 
-            free = usable - active_count
-            IP_POOL_AVAILABLE.set(max(free, 0))
+            IP_POOL_TOTAL.set(total_usable)
+            IP_POOL_AVAILABLE.set(max(total_usable - total_used, 0))
 
         # DB pool metrics (only available for connection-pooled drivers like asyncpg)
         pool = engine.pool

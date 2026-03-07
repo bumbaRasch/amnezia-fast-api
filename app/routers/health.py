@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import ipaddress
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
 from app.auth import AuthIP
 from app.database import DB
 from app.logging_config import get_logger
+from app.models import Client, ClientStatus, Server
 from app.schemas import HealthResponse
-from app.wg import count_active_peers, count_free_ips, is_container_running
 
 logger = get_logger(__name__)
 
@@ -31,10 +33,6 @@ async def health(
     db: DB,
     client_ip: AuthIP,
 ):
-    container = await is_container_running()
-    peers = await count_active_peers() if container else 0
-    free = await count_free_ips()
-
     # DB health check: verify connectivity with a lightweight query
     db_ok = False
     try:
@@ -43,10 +41,51 @@ async def health(
     except Exception:
         logger.error("database health check failed")
 
+    # Count active clients from DB
+    active_count = 0
+    active_servers = 0
+    free_ips = 0
+    try:
+        active_count = (
+            await db.execute(
+                select(func.count(Client.id)).where(
+                    Client.status == ClientStatus.active.value
+                )
+            )
+        ).scalar_one()
+
+        # Count active servers
+        active_servers = (
+            await db.execute(
+                select(func.count(Server.id)).where(Server.is_active.is_(True))
+            )
+        ).scalar_one()
+
+        # Aggregate free IPs across all active servers
+        servers_result = await db.execute(
+            select(Server.id, Server.subnet, Server.capacity).where(
+                Server.is_active.is_(True)
+            )
+        )
+        for server_id, subnet, _capacity in servers_result.all():
+            net = ipaddress.IPv4Network(subnet, strict=False)
+            total_usable = net.num_addresses - 3  # -network -broadcast -gateway
+            per_server_active = (
+                await db.execute(
+                    select(func.count(Client.id)).where(
+                        Client.server_id == server_id,
+                        Client.status == ClientStatus.active.value,
+                    )
+                )
+            ).scalar_one()
+            free_ips += max(total_usable - per_server_active, 0)
+    except Exception:
+        logger.exception("health check query failed")
+
     return HealthResponse(
-        status="ok" if (container and db_ok) else "degraded",
-        container_running=container,
-        active_peers=peers,
-        free_ips=free,
+        status="ok" if db_ok else "degraded",
         db_ok=db_ok,
+        active_clients=active_count,
+        active_servers=active_servers,
+        free_ips=free_ips,
     )

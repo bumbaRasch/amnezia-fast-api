@@ -41,6 +41,11 @@ class ClientIssueRequest(BaseModel):
     expires_at: datetime.datetime | None = Field(
         None, description="Optional expiry timestamp (UTC)"
     )
+    server_id: int | None = Field(
+        None,
+        description="Explicit server ID for admin override. "
+        "If omitted, the least-loaded server is auto-selected.",
+    )
 
     @field_validator("name")
     @classmethod
@@ -127,10 +132,10 @@ class BatchIssueResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
-    container_running: bool
-    active_peers: int
-    free_ips: int
     db_ok: bool
+    active_clients: int = 0
+    active_servers: int = 0
+    free_ips: int = 0
     version: str = "1.0.0"
 
 

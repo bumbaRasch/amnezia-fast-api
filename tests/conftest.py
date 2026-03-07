@@ -35,7 +35,7 @@ _mock_patch(
 ).start()
 
 from pathlib import Path  # noqa: E402
-from unittest.mock import AsyncMock, patch  # noqa: E402
+from unittest.mock import AsyncMock, MagicMock, patch  # noqa: E402
 
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
@@ -122,11 +122,49 @@ async def client():
 # ── WG mock helpers ───────────────────────────────────────────────
 
 
+def _mock_server():
+    """Return a MagicMock Server for test isolation (no real DB row needed)."""
+    server = MagicMock()
+    server.id = 1
+    server.name = "test-server"
+    server.ssh_host = "localhost"
+    server.ssh_port = 22
+    server.ssh_user = "root"
+    server.ssh_key_path = "/root/.ssh/id_ed25519"
+    server.awg_container_name = "amnezia-awg2"
+    server.awg_endpoint = "vpn.test.com:443"
+    server.subnet = "10.8.1.0/24"
+    server.awg_interface = "awg0"
+    server.awg_config_path = "/opt/amnezia/awg/awg0.conf"
+    server.awg_clients_dir = "/opt/amnezia/awg/clients"
+    server.awg_dns = "8.8.8.8"
+    server.capacity = 254
+    server.is_active = True
+    server.cached_public_key = "MOCK_SERVER_PUB_KEY_BASE64_AAAAAAAAAAAAA="
+    server.awg_jc = 5
+    server.awg_jmin = 100
+    server.awg_jmax = 500
+    server.awg_s1 = 50
+    server.awg_s2 = 40
+    server.awg_s3 = 30
+    server.awg_s4 = 20
+    server.awg_h1 = "956725763"
+    server.awg_h2 = "1815549167"
+    server.awg_h3 = "3739528785"
+    server.awg_h4 = "1269349381"
+    server.awg_i1 = ""
+    server.awg_i2 = ""
+    server.awg_i3 = ""
+    server.awg_i4 = ""
+    server.awg_i5 = ""
+    return server
+
+
 def _sequential_ips():
     """Generator-based side_effect for _allocate_ip_from_db returning sequential IPs."""
     counter = 3  # start after .1 (server) and .2 (existing peer)
 
-    async def _next(db, extra_used=None):
+    async def _next(db, server, extra_used=None):
         nonlocal counter
         ip = f"10.8.1.{counter}"
         counter += 1
@@ -138,6 +176,11 @@ def _sequential_ips():
 def _wg_mocks():
     """Return a dict of patches for all Docker/filesystem calls in wg module."""
     return {
+        "select_server": patch(
+            "app.routers.clients._select_server",
+            new_callable=AsyncMock,
+            return_value=_mock_server(),
+        ),
         "allocate_ip": patch(
             "app.routers.clients._allocate_ip_from_db",
             new_callable=AsyncMock,
@@ -169,10 +212,38 @@ def _wg_mocks():
     }
 
 
+async def _seed_test_server() -> int:
+    """Insert a Server row into the test DB. Returns the server id."""
+    async with async_session_test() as db:
+        from app.models import Server
+
+        server = Server(
+            name="test-server",
+            ssh_host="localhost",
+            awg_endpoint="vpn.test.com:443",
+            subnet="10.8.1.0/24",
+            cached_public_key="MOCK_SERVER_PUB_KEY_BASE64_AAAAAAAAAAAAA=",
+        )
+        db.add(server)
+        await db.commit()
+        await db.refresh(server)
+        return server.id
+
+
 @pytest_asyncio.fixture
-def mock_wg():
+async def mock_wg():
     """Patch all wg Docker/filesystem calls for integration tests."""
+    server_id = await _seed_test_server()
+    # Update select_server mock to return a MagicMock with the real DB id
+    mock_server = _mock_server()
+    mock_server.id = server_id
+
     patches = _wg_mocks()
+    patches["select_server"] = patch(
+        "app.routers.clients._select_server",
+        new_callable=AsyncMock,
+        return_value=mock_server,
+    )
     mocks = {}
     for name, p in patches.items():
         mocks[name] = p.start()

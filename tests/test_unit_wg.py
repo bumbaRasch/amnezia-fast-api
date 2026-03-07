@@ -2,11 +2,42 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from app.config import settings
+from app.transports.base import ServerParams
+
+
+def _test_params(**overrides) -> ServerParams:
+    """Build a ServerParams with default test values matching settings defaults."""
+    defaults = dict(
+        endpoint="vpn.example.com:443",
+        dns="8.8.8.8",
+        interface="awg0",
+        config_path="/opt/amnezia/awg/awg0.conf",
+        clients_dir="/opt/amnezia/awg/clients",
+        subnet="10.8.1.0/24",
+        jc=settings.awg_jc,
+        jmin=settings.awg_jmin,
+        jmax=settings.awg_jmax,
+        s1=settings.awg_s1,
+        s2=settings.awg_s2,
+        s3=settings.awg_s3,
+        s4=settings.awg_s4,
+        h1=settings.awg_h1,
+        h2=settings.awg_h2,
+        h3=settings.awg_h3,
+        h4=settings.awg_h4,
+        i1="",
+        i2="",
+        i3="",
+        i4="",
+        i5="",
+    )
+    defaults.update(overrides)
+    return ServerParams(**defaults)
 
 
 def test_build_client_config():
@@ -17,6 +48,7 @@ def test_build_client_config():
         address="10.8.1.5",
         server_public_key="SERVER_PUB",
         preshared_key="PSK123",
+        params=_test_params(),
     )
     assert "CLIENT_PRIV" in conf
     assert "10.8.1.5/32" in conf
@@ -38,32 +70,17 @@ def test_build_client_config_with_cps():
     """When awg_i1 is set, I-params appear in the config. I2-I5 are optional."""
     from app.wg import build_client_config
 
-    with patch("app.wg.settings") as mock_settings:
-        mock_settings.awg_dns = "8.8.8.8"
-        mock_settings.awg_jc = 5
-        mock_settings.awg_jmin = 100
-        mock_settings.awg_jmax = 500
-        mock_settings.awg_s1 = 50
-        mock_settings.awg_s2 = 40
-        mock_settings.awg_s3 = 30
-        mock_settings.awg_s4 = 20
-        mock_settings.awg_h1 = "956725763"
-        mock_settings.awg_h2 = "1815549167"
-        mock_settings.awg_h3 = "3739528785"
-        mock_settings.awg_h4 = "1269349381"
-        mock_settings.awg_endpoint = "vpn.example.com:443"
-        mock_settings.awg_i1 = "<b 0xc700000001><r 50><t><c>"
-        mock_settings.awg_i2 = "<r 30>"
-        mock_settings.awg_i3 = ""
-        mock_settings.awg_i4 = ""
-        mock_settings.awg_i5 = ""
-
-        conf = build_client_config(
-            private_key="PRIV",
-            address="10.8.1.5",
-            server_public_key="PUB",
-            preshared_key="PSK",
-        )
+    params = _test_params(
+        i1="<b 0xc700000001><r 50><t><c>",
+        i2="<r 30>",
+    )
+    conf = build_client_config(
+        private_key="PRIV",
+        address="10.8.1.5",
+        server_public_key="PUB",
+        preshared_key="PSK",
+        params=params,
+    )
     assert "I1 = <b 0xc700000001><r 50><t><c>" in conf
     assert "I2 = <r 30>" in conf
     assert "I3 =" not in conf
@@ -77,66 +94,35 @@ def test_build_client_config_h_ranges():
     """H1-H4 can be string ranges (e.g., '100-999') — they pass through to config."""
     from app.wg import build_client_config
 
-    with patch("app.wg.settings") as mock_settings:
-        mock_settings.awg_dns = "8.8.8.8"
-        mock_settings.awg_jc = 5
-        mock_settings.awg_jmin = 100
-        mock_settings.awg_jmax = 500
-        mock_settings.awg_s1 = 50
-        mock_settings.awg_s2 = 40
-        mock_settings.awg_s3 = 30
-        mock_settings.awg_s4 = 20
-        mock_settings.awg_h1 = "100000000-200000000"
-        mock_settings.awg_h2 = "300000000-400000000"
-        mock_settings.awg_h3 = "500000000-600000000"
-        mock_settings.awg_h4 = "700000000-800000000"
-        mock_settings.awg_endpoint = "vpn.example.com:443"
-        mock_settings.awg_i1 = ""
-
-        conf = build_client_config(
-            private_key="PRIV",
-            address="10.8.1.5",
-            server_public_key="PUB",
-            preshared_key="PSK",
-        )
+    params = _test_params(
+        h1="100000000-200000000",
+        h2="300000000-400000000",
+        h3="500000000-600000000",
+        h4="700000000-800000000",
+    )
+    conf = build_client_config(
+        private_key="PRIV",
+        address="10.8.1.5",
+        server_public_key="PUB",
+        preshared_key="PSK",
+        params=params,
+    )
     assert "H1 = 100000000-200000000" in conf
     assert "H2 = 300000000-400000000" in conf
-
-
-def _mock_awg_settings(mock):
-    """Helper: set all AWG settings on a mock object."""
-    mock.awg_dns = "8.8.8.8"
-    mock.awg_jc = 5
-    mock.awg_jmin = 100
-    mock.awg_jmax = 500
-    mock.awg_s1 = 50
-    mock.awg_s2 = 40
-    mock.awg_s3 = 30
-    mock.awg_s4 = 20
-    mock.awg_h1 = "956725763"
-    mock.awg_h2 = "1815549167"
-    mock.awg_h3 = "3739528785"
-    mock.awg_h4 = "1269349381"
-    mock.awg_endpoint = "vpn.example.com:443"
 
 
 def test_build_client_config_cps_i1_only():
     """I1 alone without I2-I5 should produce only I1 line."""
     from app.wg import build_client_config
 
-    with patch("app.wg.settings") as m:
-        _mock_awg_settings(m)
-        m.awg_i1 = "<b 0xc700000001><r 50><t><c>"
-        m.awg_i2 = ""
-        m.awg_i3 = ""
-        m.awg_i4 = ""
-        m.awg_i5 = ""
-        conf = build_client_config(
-            private_key="P",
-            address="10.8.1.5",
-            server_public_key="S",
-            preshared_key="K",
-        )
+    params = _test_params(i1="<b 0xc700000001><r 50><t><c>")
+    conf = build_client_config(
+        private_key="P",
+        address="10.8.1.5",
+        server_public_key="S",
+        preshared_key="K",
+        params=params,
+    )
     assert "I1 = <b 0xc700000001><r 50><t><c>" in conf
     assert "I2 =" not in conf
     assert "I3 =" not in conf
@@ -147,19 +133,20 @@ def test_build_client_config_cps_full_chain():
     """All I1-I5 set should emit all five lines in order."""
     from app.wg import build_client_config
 
-    with patch("app.wg.settings") as m:
-        _mock_awg_settings(m)
-        m.awg_i1 = "<b 0xc7AABB><r 50><t><c>"
-        m.awg_i2 = "<r 30>"
-        m.awg_i3 = "<r 20>"
-        m.awg_i4 = "<r 10>"
-        m.awg_i5 = "<r 5>"
-        conf = build_client_config(
-            private_key="P",
-            address="10.8.1.5",
-            server_public_key="S",
-            preshared_key="K",
-        )
+    params = _test_params(
+        i1="<b 0xc7AABB><r 50><t><c>",
+        i2="<r 30>",
+        i3="<r 20>",
+        i4="<r 10>",
+        i5="<r 5>",
+    )
+    conf = build_client_config(
+        private_key="P",
+        address="10.8.1.5",
+        server_public_key="S",
+        preshared_key="K",
+        params=params,
+    )
     for i in range(1, 6):
         assert f"I{i} =" in conf
     # All I-params must be before [Peer]
@@ -225,9 +212,11 @@ async def test_delete_client_config_file_existing(tmp_path):
 
     conf = tmp_path / "testclient.conf"
     conf.write_text("[Interface]\nFoo=1\n")
-    with patch("app.wg.settings") as mock_settings:
-        mock_settings.awg_clients_dir = str(tmp_path)
-        result = await delete_client_config_file("testclient")
+    transport = AsyncMock()
+    transport.file_exists = AsyncMock(return_value=True)
+    result = await delete_client_config_file(
+        "testclient", transport=transport, clients_dir=str(tmp_path)
+    )
     assert result is True
     assert not conf.exists()
 
@@ -236,9 +225,11 @@ async def test_delete_client_config_file_existing(tmp_path):
 async def test_delete_client_config_file_missing(tmp_path):
     from app.wg import delete_client_config_file
 
-    with patch("app.wg.settings") as mock_settings:
-        mock_settings.awg_clients_dir = str(tmp_path)
-        result = await delete_client_config_file("nonexistent")
+    transport = AsyncMock()
+    transport.file_exists = AsyncMock(return_value=False)
+    result = await delete_client_config_file(
+        "nonexistent", transport=transport, clients_dir=str(tmp_path)
+    )
     assert result is False
 
 
@@ -246,7 +237,10 @@ async def test_delete_client_config_file_missing(tmp_path):
 async def test_delete_client_config_file_unsafe_name():
     from app.wg import delete_client_config_file
 
-    result = await delete_client_config_file("../etc/passwd")
+    transport = AsyncMock()
+    result = await delete_client_config_file(
+        "../etc/passwd", transport=transport, clients_dir="/tmp/test"
+    )
     assert result is False
 
 
@@ -266,7 +260,11 @@ async def test_allocate_ip_skips_gateway():
     mock_db = AsyncMock()
     mock_db.execute = AsyncMock(return_value=mock_result)
 
-    ip = await _allocate_ip_from_db(mock_db)
+    mock_server = MagicMock()
+    mock_server.id = 1
+    mock_server.subnet = "10.8.1.0/24"
+
+    ip = await _allocate_ip_from_db(mock_db, mock_server)
     # .1 is the gateway — first allocated must be .2
     assert ip == "10.8.1.2"
 
@@ -279,19 +277,24 @@ async def test_allocate_ip_skips_used_ips():
 
     from app.routers.clients import _allocate_ip_from_db
 
+    mock_server = MagicMock()
+    mock_server.id = 1
+    mock_server.subnet = "10.8.1.0/24"
+
     # Simulate .2 and .3 already in use
     mock_result = MagicMock()
     mock_result.all.return_value = [("10.8.1.2",), ("10.8.1.3",)]
     mock_db = AsyncMock()
     mock_db.execute = AsyncMock(return_value=mock_result)
 
-    ip = await _allocate_ip_from_db(mock_db)
+    ip = await _allocate_ip_from_db(mock_db, mock_server)
     assert ip == "10.8.1.4"
 
     # Also respects extra_used
     mock_db.execute = AsyncMock(return_value=mock_result)
     ip2 = await _allocate_ip_from_db(
         mock_db,
+        mock_server,
         extra_used={ipaddress.IPv4Address("10.8.1.4")},
     )
     assert ip2 == "10.8.1.5"

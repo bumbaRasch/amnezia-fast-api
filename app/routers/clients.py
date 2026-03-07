@@ -17,9 +17,10 @@ import ipaddress
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import Float, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.auth import AuthIP
 from app.config import settings
@@ -27,7 +28,7 @@ from app.crypto import generate_keypair, generate_psk
 from app.database import DB
 from app.logging_config import get_logger
 from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
-from app.models import AuditLog, Client, ClientStatus
+from app.models import AuditLog, Client, ClientStatus, Server
 from app.qr import config_to_qr_svg
 from app.rate_limit import require_batch_limit, require_issue_limit
 from app.schemas import (
@@ -39,6 +40,8 @@ from app.schemas import (
     ClientRevokeRequest,
     PaginatedClientsResponse,
 )
+from app.transports.base import ServerParams
+from app.transports.factory import get_transport
 from app.vpn_link import conf_to_vpn_link
 from app.wg import (
     add_peer_to_server,
@@ -52,12 +55,17 @@ from app.wg import (
 logger = get_logger(__name__)
 router = APIRouter(prefix="/clients", tags=["clients"])
 
-# Advisory lock ID for IP allocation serialisation (arbitrary constant).
-_ALLOC_LOCK_ID = 0xA110C10
+# Per-server advisory lock base (mixed with server_id via golden-ratio hash).
+_ALLOC_LOCK_BASE = 0xA110C10
 
 
-async def _acquire_allocation_lock(db: AsyncSession) -> None:
-    """Acquire a PostgreSQL advisory lock for IP allocation.
+def _server_lock_id(server_id: int) -> int:
+    """Derive a unique advisory lock ID for a specific server."""
+    return (_ALLOC_LOCK_BASE ^ (server_id * 0x9E3779B9)) & 0x7FFFFFFFFFFFFFFF
+
+
+async def _acquire_allocation_lock(db: AsyncSession, server_id: int) -> None:
+    """Acquire a PostgreSQL advisory lock scoped to *server_id*.
 
     pg_advisory_xact_lock is automatically released on COMMIT/ROLLBACK,
     so no explicit unlock is needed.  For SQLite (tests), this is a no-op
@@ -67,10 +75,119 @@ async def _acquire_allocation_lock(db: AsyncSession) -> None:
     if dialect == "postgresql":
         from sqlalchemy import text
 
+        lock_id = _server_lock_id(server_id)
         await db.execute(
-            text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": _ALLOC_LOCK_ID}
+            text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": lock_id}
         )
     # For SQLite (used in tests) — no advisory locks, single-writer is fine.
+
+
+# ── Server selection ──────────────────────────────────────────────
+
+
+async def _select_server(
+    db: AsyncSession,
+    *,
+    user_id: str | None = None,
+    explicit_server_id: int | None = None,
+) -> Server:
+    """Pick the best server for a new client.
+
+    Strategy:
+    1. Explicit admin override — validate exists, active, has capacity.
+    2. Sticky user — reuse the server of existing active clients.
+    3. Least-loaded — fewest active clients relative to capacity.
+    """
+    # ── 1. Explicit override ──────────────────────────────────────
+    if explicit_server_id is not None:
+        result = await db.execute(select(Server).where(Server.id == explicit_server_id))
+        server = result.scalar_one_or_none()
+        if server is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Server {explicit_server_id} not found",
+            )
+        if not server.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Server {server.name!r} is not active",
+            )
+        # Capacity check
+        count_result = await db.execute(
+            select(func.count(Client.id)).where(
+                Client.server_id == server.id,
+                Client.status == ClientStatus.active.value,
+            )
+        )
+        if count_result.scalar_one() >= server.capacity:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Server {server.name!r} is at capacity",
+            )
+        return server
+
+    # ── 2. Sticky user ────────────────────────────────────────────
+    if user_id:
+        result = await db.execute(
+            select(Client.server_id)
+            .where(
+                Client.user_id == user_id,
+                Client.status == ClientStatus.active.value,
+                Client.server_id.isnot(None),
+            )
+            .limit(1)
+        )
+        existing_server_id = result.scalar_one_or_none()
+        if existing_server_id is not None:
+            srv_result = await db.execute(
+                select(Server).where(Server.id == existing_server_id)
+            )
+            server = srv_result.scalar_one_or_none()
+            if server and server.is_active:
+                cap_result = await db.execute(
+                    select(func.count(Client.id)).where(
+                        Client.server_id == server.id,
+                        Client.status == ClientStatus.active.value,
+                    )
+                )
+                if cap_result.scalar_one() < server.capacity:
+                    return server
+                # At capacity — fall through to least-loaded
+
+    # ── 3. Least-loaded ───────────────────────────────────────────
+    client_count = (
+        select(
+            Client.server_id,
+            func.count(Client.id).label("cnt"),
+        )
+        .where(Client.status == ClientStatus.active.value)
+        .group_by(Client.server_id)
+        .subquery()
+    )
+
+    q = (
+        select(Server)
+        .outerjoin(client_count, Server.id == client_count.c.server_id)
+        .where(Server.is_active.is_(True))
+        .order_by(
+            (func.coalesce(client_count.c.cnt, 0).cast(Float) / Server.capacity).asc()
+        )
+        .limit(1)
+    )
+
+    # PostgreSQL: skip locked rows to avoid blocking
+    dialect = db.bind.dialect.name if db.bind else "unknown"
+    if dialect == "postgresql":
+        q = q.with_for_update(skip_locked=True)
+
+    result = await db.execute(q)
+    server = result.scalar_one_or_none()
+    if server is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No active server with available capacity",
+        )
+    return server
 
 
 # ── ARCH-3: IP allocation from DB ────────────────────────────────
@@ -78,15 +195,18 @@ async def _acquire_allocation_lock(db: AsyncSession) -> None:
 
 async def _allocate_ip_from_db(
     db: AsyncSession,
+    server: Server,
     extra_used: set[ipaddress.IPv4Address] | None = None,
 ) -> str:
-    """Allocate the next free IP from the subnet using the DB as source of truth.
+    """Allocate the next free IP from the server's subnet.
 
-    ARCH-3: Replaces file-based allocation — queries active client IPs
-    from the database instead of parsing the config file.
+    ARCH-3: Queries active client IPs scoped to the given server.
     """
     result = await db.execute(
-        select(Client.vpn_ip).where(Client.status == ClientStatus.active.value)
+        select(Client.vpn_ip).where(
+            Client.server_id == server.id,
+            Client.status == ClientStatus.active.value,
+        )
     )
     used: set[ipaddress.IPv4Address] = {
         ipaddress.IPv4Address(row[0]) for row in result.all()
@@ -94,7 +214,7 @@ async def _allocate_ip_from_db(
     if extra_used:
         used |= extra_used
 
-    net = ipaddress.IPv4Network(settings.awg_subnet, strict=False)
+    net = ipaddress.IPv4Network(server.subnet, strict=False)
     # First host (.1) is reserved for the server gateway — never allocate it
     gateway = next(net.hosts())
     used.add(gateway)
@@ -102,7 +222,10 @@ async def _allocate_ip_from_db(
     for host in sorted(net.hosts()):
         if host not in used:
             return str(host)
-    raise RuntimeError("IP address pool exhausted")
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="IP address pool exhausted on server",
+    )
 
 
 # ── Helpers ───────────────────────────────────────────────────────
@@ -112,9 +235,10 @@ async def _issue_one(
     req: ClientIssueRequest,
     db: AsyncSession,
     client_ip: str,
+    server: Server,
     extra_used_ips: set[ipaddress.IPv4Address] | None = None,
 ) -> ClientIssueResponse | None:
-    """Core logic to issue a single client.
+    """Core logic to issue a single client on a specific server.
 
     Returns None when the request is idempotent (already issued).
     Zero Knowledge: secrets (private_key, preshared_key, config_text) exist
@@ -160,14 +284,21 @@ async def _issue_one(
     private_key, public_key = generate_keypair()
     psk = generate_psk()
 
-    # ARCH-3: Allocate IP from DB (not from config file)
-    vpn_ip = await _allocate_ip_from_db(db, extra_used_ips)
+    # ARCH-3: Allocate IP from DB scoped to server
+    vpn_ip = await _allocate_ip_from_db(db, server, extra_used_ips)
 
-    # Get server public key
-    server_pub = await get_server_public_key()
+    # Server parameters and transport
+    params = ServerParams.from_orm(server)
+    transport = get_transport(server)
+
+    # Get server public key (prefer cached, fallback to transport)
+    server_pub = server.cached_public_key
+    if not server_pub:
+        server_pub = await get_server_public_key(transport=transport, params=params)
+        server.cached_public_key = server_pub
 
     # Build config (in memory only)
-    dns_val = req.dns or settings.awg_dns
+    dns_val = req.dns or params.dns
     wg_allowed_val = req.wg_allowed_ips or "0.0.0.0/0, ::/0"
 
     config_text = build_client_config(
@@ -177,23 +308,29 @@ async def _issue_one(
         preshared_key=psk,
         dns=dns_val,
         allowed_ips=wg_allowed_val,
+        params=params,
     )
 
     # Add peer to running server (PSK persists in awg0.conf, not our DB)
-    await add_peer_to_server(public_key, psk, vpn_ip)
+    await add_peer_to_server(
+        public_key, psk, vpn_ip, transport=transport, params=params
+    )
 
     # Save config file to disk (operational backup, protected by umask 077)
-    await save_client_config_file(req.name, config_text)
+    await save_client_config_file(
+        req.name, config_text, transport=transport, clients_dir=params.clients_dir
+    )
 
     # Persist to DB — NO secrets stored (no private_key, no psk, no config_text)
     client = Client(
         name=req.name,
         user_id=req.user_id,
+        server_id=server.id,
         vpn_ip=vpn_ip,
         public_key=public_key,
         server_public_key=server_pub,
         dns=dns_val,
-        endpoint=settings.awg_endpoint,
+        endpoint=params.endpoint,
         wg_allowed_ips=wg_allowed_val,
         status=ClientStatus.active.value,
         request_id=req.request_id,
@@ -216,7 +353,8 @@ async def _issue_one(
             action="issue",
             client_name=req.name,
             client_id=client.id,
-            details=f"vpn_ip={vpn_ip} user_id={req.user_id}",
+            server_id=server.id,
+            details=f"vpn_ip={vpn_ip} user_id={req.user_id} server={server.name}",
             ip_address=client_ip,
         )
     )
@@ -224,13 +362,14 @@ async def _issue_one(
     # Build response with in-memory secrets (returned once, then gone)
     return ClientIssueResponse(
         id=client.id,
+        server_id=server.id,
         name=client.name,
         user_id=client.user_id,
         vpn_ip=client.vpn_ip,
         public_key=client.public_key,
         server_public_key=server_pub,
         dns=dns_val,
-        endpoint=settings.awg_endpoint,
+        endpoint=params.endpoint,
         wg_allowed_ips=wg_allowed_val,
         status=client.status,
         config_text=config_text,
@@ -262,8 +401,11 @@ async def issue_client(
     client_ip: AuthIP,
 ):
     """Issue a new AmneziaWG client configuration."""
-    await _acquire_allocation_lock(db)
-    result = await _issue_one(req, db, client_ip)
+    server = await _select_server(
+        db, user_id=req.user_id, explicit_server_id=req.server_id
+    )
+    await _acquire_allocation_lock(db, server.id)
+    result = await _issue_one(req, db, client_ip, server)
     if result is None:
         # ARCH-1: idempotent hit — return proper JSON (not HTTPException)
         await db.commit()
@@ -295,12 +437,33 @@ async def batch_issue_clients(
     """Batch-issue multiple client configurations at once (up to 100)."""
     issued: list[ClientIssueResponse] = []
     errors: list[dict] = []
-    extra_used: set[ipaddress.IPv4Address] = set()
 
-    await _acquire_allocation_lock(db)
+    # Phase 1: assign each client to a server
+    assignments: list[tuple[int, ClientIssueRequest, Server]] = []
     for i, client_req in enumerate(req.clients):
         try:
-            result = await _issue_one(client_req, db, client_ip, extra_used)
+            server = await _select_server(
+                db,
+                user_id=client_req.user_id,
+                explicit_server_id=client_req.server_id,
+            )
+            assignments.append((i, client_req, server))
+        except HTTPException as he:
+            errors.append({"index": i, "name": client_req.name, "error": he.detail})
+
+    # Phase 2: acquire locks for each unique server
+    locked_servers: set[int] = set()
+    for _, _, server in assignments:
+        if server.id not in locked_servers:
+            await _acquire_allocation_lock(db, server.id)
+            locked_servers.add(server.id)
+
+    # Phase 3: issue clients, tracking extra_used per server
+    extra_used: dict[int, set[ipaddress.IPv4Address]] = {}
+    for i, client_req, server in assignments:
+        try:
+            server_extra = extra_used.setdefault(server.id, set())
+            result = await _issue_one(client_req, db, client_ip, server, server_extra)
             if result is None:
                 errors.append(
                     {
@@ -311,7 +474,7 @@ async def batch_issue_clients(
                 )
                 continue
             issued.append(result)
-            extra_used.add(ipaddress.IPv4Address(result.vpn_ip))
+            server_extra.add(ipaddress.IPv4Address(result.vpn_ip))
         except HTTPException as he:
             errors.append({"index": i, "name": client_req.name, "error": he.detail})
         except Exception:
@@ -320,6 +483,7 @@ async def batch_issue_clients(
             )
             logger.exception("batch issue error", client_name=client_req.name)
 
+    # Phase 4: commit or rollback
     if issued:
         try:
             await db.commit()
@@ -361,7 +525,10 @@ async def revoke_client(
     On SQLite (tests) this is a no-op — SQLite serialises writes at the DB level.
     """
     result = await db.execute(
-        select(Client).where(Client.id == client_id).with_for_update()
+        select(Client)
+        .where(Client.id == client_id)
+        .options(selectinload(Client.server))
+        .with_for_update()
     )
     client = result.scalar_one_or_none()
     if not client:
@@ -369,17 +536,38 @@ async def revoke_client(
     if client.status != ClientStatus.active.value:
         raise HTTPException(status_code=409, detail=f"Client already {client.status}")
 
+    # Determine transport and params from server association
+    if client.server and client.server.is_active:
+        transport = get_transport(client.server)
+        params = ServerParams.from_orm(client.server)
+    else:
+        transport = None
+        params = None
+        logger.warning(
+            "cannot reach server for revoke — peer removal skipped",
+            client_name=client.name,
+            server_id=client.server_id,
+        )
+
     # Remove peer from server (best-effort: don't block revocation if Docker is down)
-    try:
-        await remove_peer_from_server(client.public_key)
-    except Exception:
-        logger.exception("failed to remove peer from server", client_name=client.name)
+    if transport and params:
+        try:
+            await remove_peer_from_server(
+                client.public_key, transport=transport, params=params
+            )
+        except Exception:
+            logger.exception(
+                "failed to remove peer from server", client_name=client.name
+            )
 
     # Delete client .conf file from disk (best-effort)
-    try:
-        await delete_client_config_file(client.name)
-    except Exception:
-        logger.exception("failed to delete config", client_name=client.name)
+    if transport and params:
+        try:
+            await delete_client_config_file(
+                client.name, transport=transport, clients_dir=params.clients_dir
+            )
+        except Exception:
+            logger.exception("failed to delete config", client_name=client.name)
 
     client.status = ClientStatus.revoked.value
     # CQ-5: deactivated_at covers both manual revoke and auto-expire
@@ -390,6 +578,7 @@ async def revoke_client(
             action="revoke",
             client_name=client.name,
             client_id=client.id,
+            server_id=client.server_id,
             details=f"reason={body.reason if body else 'none'}",
             ip_address=client_ip,
         )

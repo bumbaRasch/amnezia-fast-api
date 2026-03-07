@@ -8,27 +8,16 @@ from app.transports.docker import DockerLocalTransport
 
 logger = get_logger(__name__)
 
-# Cache: server_id (None = default local) → transport instance
-_cache: dict[int | None, ServerTransport] = {}
+# Cache: server_id → transport instance
+_cache: dict[int, ServerTransport] = {}
 
 
-def get_transport(server: object | None = None) -> ServerTransport:
-    """Return a cached transport for the given server (or the default local one).
+def get_transport(server: object) -> ServerTransport:
+    """Return a cached transport for the given server.
 
-    For *None* (single-server / backward-compat mode), a
-    :class:`DockerLocalTransport` is created using the global
-    ``settings.awg_container_name``.
-
-    For a Server ORM object (multi-server, Day 3+), the transport type is
-    determined by the presence of ``ssh_host`` on the model.
+    The transport type is determined by the presence of ``ssh_host``
+    on the Server model: SSH transport for remote, Docker local otherwise.
     """
-    if server is None:
-        if None not in _cache:
-            from app.config import settings
-
-            _cache[None] = DockerLocalTransport(settings.awg_container_name)
-        return _cache[None]
-
     server_id: int = server.id
     if server_id not in _cache:
         ssh_host = getattr(server, "ssh_host", None)

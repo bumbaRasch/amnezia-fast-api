@@ -6,10 +6,8 @@ Security:
 - Path traversal protection in save_client_config_file
 - No user-controlled strings in shell commands without validation
 
-Transport abstraction (Day 2): Every public function accepts optional
-keyword-only ``transport`` and/or ``params`` arguments.  When *None*
-(the default) they fall back to ``get_transport()`` /
-``ServerParams.from_settings()`` for full backward compatibility.
+All public functions require explicit ``transport`` and/or ``params``
+arguments — there are no implicit fallbacks to global settings.
 """
 
 from __future__ import annotations
@@ -19,10 +17,8 @@ import ipaddress
 import re
 from pathlib import Path
 
-from app.config import settings
 from app.logging_config import get_logger
 from app.transports.base import ServerParams, ServerTransport
-from app.transports.factory import get_transport
 
 logger = get_logger(__name__)
 
@@ -75,28 +71,19 @@ def get_used_ips_from_config(config_text: str) -> set[ipaddress.IPv4Address]:
 
 async def read_server_config(
     *,
-    transport: ServerTransport | None = None,
-    config_path: str | None = None,
+    transport: ServerTransport,
+    config_path: str,
 ) -> str:
     """Read the AWG server config via the transport layer."""
-    if transport is None:
-        transport = get_transport()
-    if config_path is None:
-        config_path = settings.awg_config_path
     return await transport.read_file(config_path)
 
 
 async def get_server_public_key(
     *,
-    transport: ServerTransport | None = None,
-    params: ServerParams | None = None,
+    transport: ServerTransport,
+    params: ServerParams,
 ) -> str:
     """Read the server public key — key file first, then ``awg show``."""
-    if transport is None:
-        transport = get_transport()
-    if params is None:
-        params = ServerParams.from_settings(settings)
-
     key_path = str(Path(params.clients_dir).parent / "wireguard_server_public_key.key")
 
     if await transport.file_exists(key_path):
@@ -130,12 +117,9 @@ def build_client_config(
     preshared_key: str,
     dns: str | None = None,
     allowed_ips: str | None = None,
-    params: ServerParams | None = None,
+    params: ServerParams,
 ) -> str:
     """Build the full client .conf with AmneziaWG obfuscation parameters."""
-    if params is None:
-        params = ServerParams.from_settings(settings)
-
     dns = dns or params.dns
     allowed_ips = allowed_ips or "0.0.0.0/0, ::/0"
 
@@ -179,58 +163,6 @@ def build_client_config(
     return config
 
 
-# ── Docker interaction (legacy private helpers) ──────────────────
-# Kept for backward compatibility; new code should use transports.
-
-
-async def _docker_exec_safe(args: list[str]) -> str:
-    """Execute a command inside the AWG container using exec form (no shell).
-
-    This avoids shell injection entirely by passing args as a list.
-    Legacy helper — prefer ``transport.exec_safe()`` in new code.
-    """
-    cmd = ["docker", "exec", settings.awg_container_name] + args
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, stderr = await proc.communicate()
-    if proc.returncode != 0:
-        logger.error(
-            "docker exec failed", returncode=proc.returncode, stderr=stderr.decode()
-        )
-        raise RuntimeError("Server configuration command failed")
-    return stdout.decode()
-
-
-async def _docker_exec_shell(command: str) -> str:
-    """Execute a shell command inside the AWG container.
-
-    WARNING: Only use with fully-validated/safe strings.
-    Legacy helper — prefer ``transport.exec_shell()`` in new code.
-    """
-    proc = await asyncio.create_subprocess_exec(
-        "docker",
-        "exec",
-        settings.awg_container_name,
-        "sh",
-        "-c",
-        command,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, stderr = await proc.communicate()
-    if proc.returncode != 0:
-        logger.error(
-            "docker exec shell failed",
-            returncode=proc.returncode,
-            stderr=stderr.decode(),
-        )
-        raise RuntimeError("Server configuration command failed")
-    return stdout.decode()
-
-
 # ── Peer management ──────────────────────────────────────────────
 
 
@@ -239,19 +171,14 @@ async def add_peer_to_server(
     preshared_key: str,
     vpn_ip: str,
     *,
-    transport: ServerTransport | None = None,
-    params: ServerParams | None = None,
+    transport: ServerTransport,
+    params: ServerParams,
 ) -> None:
     """Add a peer to the running AWG interface and persist to config file.
 
     ARCH-4: Wrapped in try/finally for PSK cleanup.
     Transport handles host/container branching (ARCH-5).
     """
-    if transport is None:
-        transport = get_transport()
-    if params is None:
-        params = ServerParams.from_settings(settings)
-
     # Validate all inputs strictly
     _validate_base64_key(public_key, "public_key")
     _validate_base64_key(preshared_key, "preshared_key")
@@ -311,18 +238,13 @@ async def add_peer_to_server(
 async def remove_peer_from_server(
     public_key: str,
     *,
-    transport: ServerTransport | None = None,
-    params: ServerParams | None = None,
+    transport: ServerTransport,
+    params: ServerParams,
 ) -> None:
     """Remove a peer from the running AWG interface and from the config file.
 
     Transport handles host/container branching (ARCH-5).
     """
-    if transport is None:
-        transport = get_transport()
-    if params is None:
-        params = ServerParams.from_settings(settings)
-
     _validate_base64_key(public_key, "public_key")
     _validate_interface(params.interface)
 
@@ -393,19 +315,14 @@ async def save_client_config_file(
     name: str,
     config_text: str,
     *,
-    transport: ServerTransport | None = None,
-    clients_dir: str | None = None,
+    transport: ServerTransport,
+    clients_dir: str,
 ) -> str:
     """Save client .conf via the transport layer.
 
     Validates name and ensures no path traversal. Returns the file path
     as a string.
     """
-    if transport is None:
-        transport = get_transport()
-    if clients_dir is None:
-        clients_dir = settings.awg_clients_dir
-
     if not _SAFE_NAME_RE.match(name):
         raise ValueError(f"Unsafe client name: {name}")
 
@@ -423,18 +340,13 @@ async def save_client_config_file(
 async def delete_client_config_file(
     name: str,
     *,
-    transport: ServerTransport | None = None,
-    clients_dir: str | None = None,
+    transport: ServerTransport,
+    clients_dir: str,
 ) -> bool:
     """Delete client .conf via the transport layer.
 
     Returns True if the file existed and was deleted, False otherwise.
     """
-    if transport is None:
-        transport = get_transport()
-    if clients_dir is None:
-        clients_dir = settings.awg_clients_dir
-
     if not _SAFE_NAME_RE.match(name):
         logger.warning("refusing to delete config for unsafe name", name=name)
         return False
@@ -464,24 +376,18 @@ async def delete_client_config_file(
 
 async def is_container_running(
     *,
-    transport: ServerTransport | None = None,
+    transport: ServerTransport,
 ) -> bool:
     """Check if the AWG server is reachable via the transport."""
-    if transport is None:
-        transport = get_transport()
     return await transport.is_alive()
 
 
 async def count_active_peers(
     *,
-    transport: ServerTransport | None = None,
-    params: ServerParams | None = None,
+    transport: ServerTransport,
+    params: ServerParams,
 ) -> int:
     """Count peers with a recent handshake."""
-    if transport is None:
-        transport = get_transport()
-    if params is None:
-        params = ServerParams.from_settings(settings)
     try:
         _validate_interface(params.interface)
         output = await transport.exec_safe(
@@ -490,36 +396,3 @@ async def count_active_peers(
         return sum(1 for line in output.strip().splitlines() if line.strip())
     except Exception:
         return 0
-
-
-async def count_free_ips(
-    *,
-    params: ServerParams | None = None,
-) -> int:
-    """Count remaining free IPs in the subnet using DB as source of truth.
-
-    Matches _allocate_ip_from_db() — both use the database, not config file parsing.
-    """
-    if params is None:
-        params = ServerParams.from_settings(settings)
-    try:
-        from app.database import async_session
-        from app.models import Client, ClientStatus
-
-        async with async_session() as db:
-            from sqlalchemy import func, select
-
-            count = (
-                await db.execute(
-                    select(func.count(Client.id)).where(
-                        Client.status == ClientStatus.active.value
-                    )
-                )
-            ).scalar_one()
-
-        net = ipaddress.IPv4Network(params.subnet, strict=False)
-        # Total usable: all hosts minus network, broadcast, and gateway (.1)
-        total_usable = net.num_addresses - 3  # -network -broadcast -gateway
-        return max(total_usable - count, 0)
-    except Exception:
-        return -1

@@ -22,6 +22,7 @@ async def test_expire_clients_once_expires_past_due(mock_wg, db_session_factory)
             vpn_ip="10.8.1.99",
             public_key="PUBKEY_EXPIRE_TEST_XXXXXXXXXXXXXX==",
             status=ClientStatus.active.value,
+            server_id=1,
             expires_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=1),
         )
@@ -43,7 +44,8 @@ async def test_expire_clients_once_expires_past_due(mock_wg, db_session_factory)
 
     assert count == 1
     mock_remove.assert_awaited_once()
-    mock_del.assert_awaited_once_with("expire-me")
+    mock_del.assert_awaited_once()
+    assert mock_del.await_args[0][0] == "expire-me"
 
     # Verify DB state
     async with db_session_factory() as db:
@@ -146,6 +148,7 @@ async def test_expire_increments_metrics_counter(mock_wg, db_session_factory):
             vpn_ip="10.8.1.88",
             public_key="PUBKEY_EXPIRE_COUNTER_XXXXXXXXXXX==",
             status=ClientStatus.active.value,
+            server_id=1,
             expires_at=datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(hours=1),
         )

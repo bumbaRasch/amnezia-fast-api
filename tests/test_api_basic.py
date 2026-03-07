@@ -41,11 +41,11 @@ async def test_health_endpoint(client, auth_headers):
     resp = await client.get("/api/v1/health", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
-    # In test env: container is not running, but DB (in-memory SQLite) is alive
+    # In test env: DB (in-memory SQLite) is alive, no servers seeded
     assert data["status"] in ("ok", "degraded")
     assert data["db_ok"] is True
-    assert isinstance(data["container_running"], bool)
-    assert isinstance(data["active_peers"], int)
+    assert isinstance(data["active_clients"], int)
+    assert isinstance(data["active_servers"], int)
     assert isinstance(data["free_ips"], int)
     assert data["version"] == "1.0.0"
 
@@ -213,15 +213,27 @@ async def test_refresh_gauges_sets_correct_values(db_session_factory):
     from unittest.mock import patch
 
     from app.metrics import GAUGE_REFRESH_LAST_SUCCESS, refresh_gauges
-    from app.models import Client, ClientStatus
+    from app.models import Client, ClientStatus, Server
 
     async with db_session_factory() as db:
+        # Seed a Server so IP pool metrics can aggregate
+        db.add(
+            Server(
+                name="gauge-server",
+                ssh_host="localhost",
+                awg_endpoint="vpn.test.com:443",
+                subnet="10.8.1.0/24",
+            )
+        )
+        await db.flush()
+
         db.add(
             Client(
                 name="rg1",
                 vpn_ip="10.8.1.2",
                 public_key="PK_RG1_AAAAAAAAAAAAAAAAAAAAAAAAA==",
                 status=ClientStatus.active.value,
+                server_id=1,
             )
         )
         db.add(

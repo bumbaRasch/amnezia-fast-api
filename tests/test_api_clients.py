@@ -310,7 +310,9 @@ async def test_revoke_calls_delete_config_file(client, mock_wg, auth_headers):
     cid = resp.json()["id"]
     await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
 
-    mock_wg["delete_client_config_file"].assert_awaited_once_with("del-conf")
+    mock_wg["delete_client_config_file"].assert_awaited_once()
+    args, _kwargs = mock_wg["delete_client_config_file"].await_args
+    assert args[0] == "del-conf"
 
 
 # ── Batch issue ──────────────────────────────────────────────────
