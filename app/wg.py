@@ -81,10 +81,7 @@ async def read_server_config() -> str:
             None, partial(local_path.read_text, encoding="utf-8")
         )
     # Fallback: read from Docker container
-    _validate_interface(settings.awg_interface)
-    return await _docker_exec_safe(
-        ["cat", f"/etc/amnezia/amneziawg/{settings.awg_interface}.conf"]
-    )
+    return await _docker_exec_safe(["cat", settings.awg_config_path])
 
 
 async def get_server_public_key() -> str:
@@ -230,22 +227,10 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
     safe_ip_tag = vpn_ip.replace(".", "_")
 
     psk_file = f"/tmp/_psk_{safe_ip_tag}"
-    # SEC-5: Write PSK via stdin pipe — no shell invocation needed
-    proc = await asyncio.create_subprocess_exec(
-        "docker",
-        "exec",
-        "-i",
-        settings.awg_container_name,
-        "tee",
-        psk_file,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    _, stderr = await proc.communicate(input=preshared_key.encode())
-    if proc.returncode != 0:
-        logger.error("failed to write PSK file", stderr=stderr.decode())
-        raise RuntimeError("Failed to write PSK to container")
+    # SEC-5: Write PSK to temp file in container.
+    # Uses printf via exec form — safe because PSK is already validated
+    # as base64 by _validate_base64_key above.
+    await _docker_exec_safe(["sh", "-c", f"printf '%s' '{preshared_key}' > {psk_file}"])
 
     try:
         # Add peer using exec form (no shell needed for wg set)
@@ -291,7 +276,7 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
             raise
     else:
         # No host file — write to container config only
-        config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
+        config_path = settings.awg_config_path
         safe_block = shlex.quote(peer_block)
         try:
             await _docker_exec_shell(
@@ -335,7 +320,7 @@ async def remove_peer_from_server(public_key: str) -> None:
         await loop.run_in_executor(None, partial(local_conf.write_text, cleaned))
     else:
         # Fallback: clean config inside container
-        config_path = f"/etc/amnezia/amneziawg/{iface}.conf"
+        config_path = settings.awg_config_path
         try:
             full_conf = await _docker_exec_safe(["cat", config_path])
             cleaned = _remove_peer_block(full_conf, public_key)
