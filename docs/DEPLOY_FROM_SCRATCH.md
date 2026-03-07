@@ -1,0 +1,766 @@
+# Развёртывание AmneziaWG 2.0 + Provisioning API с нуля
+
+> Полное руководство: чистый сервер → работающий VPN с API-провижинингом.
+> Оптимизировано для **обхода DPI/ТСПУ в России (2025–2026)**.
+
+---
+
+## Содержание
+
+1. [Требования](#1-требования)
+2. [Подготовка сервера](#2-подготовка-сервера)
+3. [Установка AmneziaWG 2.0](#3-установка-amneziawg-20)
+4. [Конфигурация AWG сервера](#4-конфигурация-awg-сервера)
+5. [Параметры обфускации для России](#5-параметры-обфускации-для-россии)
+6. [Развёртывание Provisioning API](#6-развёртывание-provisioning-api)
+7. [Настройка .env](#7-настройка-env)
+8. [Запуск и проверка](#8-запуск-и-проверка)
+9. [Reverse Proxy (Nginx + HTTPS)](#9-reverse-proxy-nginx--https)
+10. [Первый клиент](#10-первый-клиент)
+11. [Мониторинг и обслуживание](#11-мониторинг-и-обслуживание)
+12. [Обход DPI: стратегия для России](#12-обход-dpi-стратегия-для-россии)
+13. [Troubleshooting](#13-troubleshooting)
+
+---
+
+## 1. Требования
+
+### Сервер
+
+| Параметр | Минимум | Рекомендуется |
+|----------|---------|---------------|
+| ОС | Ubuntu 22.04 / Debian 12 | Ubuntu 24.04 LTS |
+| RAM | 512 MB | 1 GB+ |
+| CPU | 1 vCPU | 2 vCPU |
+| Диск | 10 GB | 20 GB SSD |
+| Сеть | IPv4, открытый UDP-порт | IPv4 + IPv6 |
+
+### Хостинг
+
+**ВАЖНО для России**: выбирайте провайдера **вне юрисдикции РФ**, который не сотрудничает с РКН.
+
+| Провайдер | Статус | Примечание |
+|-----------|--------|------------|
+| Hetzner (DE/FI) | Рекомендуется | Надёжный, не блокирует VPN |
+| OVH (FR) | Рекомендуется | Большой пул IP-адресов |
+| Vultr (NL/DE) | Хорошо | Быстрое развёртывание |
+| DigitalOcean (NL) | Хорошо | — |
+| **Aéza** | **ИЗБЕГАТЬ** | Получали требования РКН, могут удалить VPN |
+| **Cloudflare** | **ИЗБЕГАТЬ** | IP-адреса CF периодически блокируют в РФ с марта 2025 |
+
+---
+
+## 2. Подготовка сервера
+
+### 2.1 Базовая настройка
+
+```bash
+# Обновить систему
+apt update && apt upgrade -y
+
+# Установить базовые утилиты
+apt install -y curl wget gnupg2 ca-certificates lsb-release \
+    software-properties-common ufw git
+
+# Настроить часовой пояс
+timedatectl set-timezone UTC
+
+# Создать пользователя (не работаем под root)
+adduser deployer
+usermod -aG sudo deployer
+su - deployer
+```
+
+### 2.2 Файрвол
+
+```bash
+# SSH
+sudo ufw allow 22/tcp
+
+# AWG VPN порт (443/UDP — маскировка под QUIC)
+sudo ufw allow 443/udp
+
+# API (только через reverse proxy на 443/tcp, не открываем 8000 наружу)
+# sudo ufw allow 8000/tcp  ← НЕ делаем в production!
+
+sudo ufw enable
+sudo ufw status
+```
+
+> **Почему порт 443/UDP**: QUIC (HTTP/3) работает на 443/UDP. Если AWG настроен
+> на этом порту с CPS-мимикрией под QUIC, DPI видит обычный QUIC-трафик.
+> Заблокировать 443/UDP = сломать Google, YouTube, Cloudflare.
+
+### 2.3 Установка Docker
+
+```bash
+# Установить Docker Engine
+curl -fsSL https://get.docker.com | sudo sh
+
+# Добавить пользователя в группу docker
+sudo usermod -aG docker $USER
+
+# Установить Docker Compose plugin
+sudo apt install -y docker-compose-plugin
+
+# Проверить
+docker --version
+docker compose version
+```
+
+### 2.4 Sysctl для VPN
+
+```bash
+# Включить IP forwarding
+sudo tee /etc/sysctl.d/99-vpn.conf << 'EOF'
+net.ipv4.ip_forward = 1
+net.ipv6.conf.all.forwarding = 1
+# Оптимизация для VPN
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+EOF
+
+sudo sysctl -p /etc/sysctl.d/99-vpn.conf
+```
+
+---
+
+## 3. Установка AmneziaWG 2.0
+
+### Вариант A: Docker-контейнер (рекомендуется)
+
+```bash
+# Создать директорию для конфигов
+sudo mkdir -p /opt/amnezia/awg/clients
+sudo chown -R $USER:$USER /opt/amnezia
+
+# Запустить контейнер AmneziaWG
+docker run -d \
+  --name amnezia-awg \
+  --cap-add NET_ADMIN \
+  --cap-add SYS_MODULE \
+  --sysctl net.ipv4.ip_forward=1 \
+  -p 443:443/udp \
+  -v /opt/amnezia/awg:/opt/amnezia/awg \
+  -v /lib/modules:/lib/modules:ro \
+  --restart unless-stopped \
+  amneziavpn/amnezia-wg
+
+# Проверить
+docker ps | grep amnezia-awg
+docker logs amnezia-awg
+```
+
+### Вариант B: Kernel module (максимальная производительность)
+
+```bash
+# Ubuntu 22.04+
+sudo apt install -y software-properties-common python3-launchpadlib \
+    gnupg2 linux-headers-$(uname -r)
+sudo add-apt-repository ppa:amnezia/ppa
+sudo apt install -y amneziawg amneziawg-tools
+
+# Проверить
+modprobe amneziawg
+awg --version
+```
+
+> Для API-провижининга рекомендуется **вариант A** (Docker), т.к. API 
+> взаимодействует с AWG через `docker exec`.
+
+---
+
+## 4. Конфигурация AWG сервера
+
+### 4.1 Генерация серверных ключей
+
+```bash
+# Сгенерировать серверный приватный ключ
+docker exec amnezia-awg sh -c 'awg genkey > /opt/amnezia/awg/server_private.key'
+
+# Получить публичный ключ
+docker exec amnezia-awg sh -c 'cat /opt/amnezia/awg/server_private.key | awg pubkey > /opt/amnezia/awg/wireguard_server_public_key.key'
+
+# Прочитать публичный ключ (понадобится позже)
+cat /opt/amnezia/awg/wireguard_server_public_key.key
+```
+
+### 4.2 Создание конфигурации сервера
+
+```bash
+# Подставьте свой приватный ключ:
+SERVER_PRIVKEY=$(cat /opt/amnezia/awg/server_private.key)
+
+cat > /opt/amnezia/awg/awg0.conf << EOF
+[Interface]
+PrivateKey = ${SERVER_PRIVKEY}
+Address = 10.8.1.1/24
+ListenPort = 443
+MTU = 1280
+
+# NAT для клиентского трафика
+PostUp = iptables -A FORWARD -i awg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+PostDown = iptables -D FORWARD -i awg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE
+
+# === AWG 2.0 Обфускация (УНИКАЛЬНЫЕ значения!) ===
+Jc = 5
+Jmin = 100
+Jmax = 500
+S1 = 50
+S2 = 40
+S3 = 30
+S4 = 20
+H1 = 956725763
+H2 = 1815549167
+H3 = 3739528785
+H4 = 1269349381
+EOF
+```
+
+> **ВАЖНО**: Замените `eth0` на реальное имя сетевого интерфейса вашего сервера
+> (`ip route | grep default` покажет его).
+
+### 4.3 Запуск интерфейса AWG
+
+```bash
+# Через Docker-контейнер
+docker exec amnezia-awg awg-quick up /opt/amnezia/awg/awg0.conf
+
+# Проверить что интерфейс поднялся
+docker exec amnezia-awg awg show awg0
+docker exec amnezia-awg ip address show awg0
+```
+
+---
+
+## 5. Параметры обфускации для России
+
+### 5.1 Что блокирует ТСПУ
+
+| Что определяет | Как блокирует |
+|---------------|---------------|
+| Фиксированные заголовки WireGuard (`0x01000000`) | Сигнатурный анализ пакетов |
+| Фиксированные размеры (Init=148B, Response=92B) | Анализ длины пакетов |
+| Стандартный порт 51820/UDP | Мониторинг известных портов |
+| Высокая энтропия (uniform byte distribution) | Энтропийный анализ (блокирует Shadowsocks) |
+| TLS fingerprint | Сравнение с браузерными отпечатками |
+| Паттерны keepalive | Поведенческий анализ |
+
+### 5.2 Рекомендуемые параметры AWG 2.0
+
+#### H1–H4: Динамические заголовки (критично)
+
+Заменяют фиксированные 32-битные идентификаторы WireGuard на случайные из диапазона.
+
+```ini
+# ГЕНЕРИРУЙТЕ УНИКАЛЬНЫЕ для каждого сервера!
+# Диапазоны НЕ ДОЛЖНЫ пересекаться!
+H1 = 956725763   # Handshake Initiation
+H2 = 1815549167  # Handshake Response
+H3 = 3739528785  # Cookie Reply
+H4 = 1269349381  # Transport Data
+```
+
+Для генерации рандомных H-значений:
+```bash
+python3 -c "
+import secrets
+vals = sorted(secrets.randbelow(4294967295) for _ in range(4))
+for i, v in enumerate(vals, 1):
+    print(f'H{i} = {v}')
+"
+```
+
+#### S1–S4: Рандомизация размеров пакетов
+
+```ini
+S1 = 50   # Padding Init (148 + random(0..50))
+S2 = 40   # Padding Response (92 + random(0..40))
+S3 = 30   # Padding Cookie (64 + random(0..30))
+S4 = 20   # Padding Transport (payload + random(0..20))
+```
+
+**Правила:**
+- S1, S2, S3: диапазон 0–64
+- S4: диапазон 0–32 (влияет на каждый пакет данных)
+- **Ограничение: `S1 + 56 ≠ S2`** — иначе Init и Response могут совпасть по размеру
+
+#### Jc, Jmin, Jmax: Шумовые пакеты
+
+```ini
+Jc = 5      # Кол-во шумовых пакетов (4–12)
+Jmin = 100  # Минимальный размер (байт)
+Jmax = 500  # Максимальный размер (байт)
+```
+
+**Правила:**
+- Jmax **ДОЛЖЕН быть меньше MTU** (1280–1500)
+- Фрагментированный UDP — красный флаг для DPI
+
+#### CPS: Мимикрия под QUIC (AWG 2.0)
+
+Пакеты I1–I5 отправляются перед каждым хэндшейком и выглядят как реальный QUIC:
+
+```ini
+# Мимикрия под QUIC Initial
+I1 = <b 0xc7000000010><r 8><c><t><r 50>
+I2 = <b 0xc7000000010><rc 8><r 32><t>
+```
+
+> **Примечание**: I1–I5 настраиваются **на клиентской стороне** (или на сервере в AWG 2.0 для автоматической раздачи клиентам).
+
+### 5.3 Порт и DNS
+
+| Параметр | Рекомендация | Почему |
+|----------|-------------|--------|
+| **Порт** | `443/UDP` | Стандартный порт QUIC. Блокировка сломает Google/YouTube |
+| **DNS** | `8.8.8.8` (внутри туннеля) | DNS внутри VPN невидим для провайдера |
+| **MTU** | `1280` | Минимизирует фрагментацию |
+| **AllowedIPs** | `0.0.0.0/0, ::/0` | Весь трафик через VPN |
+
+> **НЕ используйте** Cloudflare DNS (`1.1.1.1`) — IP CF периодически блокируют в РФ с марта 2025.
+
+---
+
+## 6. Развёртывание Provisioning API
+
+### 6.1 Клонирование
+
+```bash
+cd /opt
+sudo git clone <your-repo-url> amnezia-api
+sudo chown -R $USER:$USER /opt/amnezia-api
+cd /opt/amnezia-api
+```
+
+### 6.2 Структура
+
+```
+/opt/amnezia-api/
+├── app/              # FastAPI приложение
+├── alembic/          # Миграции БД
+├── tests/            # Тесты (74 шт.)
+├── docker-compose.yml
+├── Dockerfile
+├── .env.example
+└── .env              # ← создадите на шаге 7
+```
+
+---
+
+## 7. Настройка .env
+
+```bash
+cp .env.example .env
+```
+
+### 7.1 Обязательные переменные
+
+```bash
+# 1. Токен API (≥32 символа)
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+# → Вставить в API_BEARER_TOKEN
+
+# 2. Пароль PostgreSQL
+openssl rand -hex 24
+# → Вставить в PG_PASSWORD и в DATABASE_URL
+
+# 3. Внешний адрес сервера
+# AWG_ENDPOINT=<ваш-IP-или-домен>:443
+
+# 4. GID Docker-сокета
+stat -c '%g' /var/run/docker.sock
+# → Вставить в DOCKER_GID
+```
+
+### 7.2 Полный пример .env
+
+```dotenv
+# === Auth ===
+API_BEARER_TOKEN=<ваш-сгенерированный-токен-48-символов>
+AUTH_IP_ALLOWLIST_CSV=                # пусто = разрешить всем (или IP бота)
+
+# === API Server ===
+API_HOST=127.0.0.1
+API_PORT=8000
+
+# === Redis ===
+REDIS_URL=redis://redis:6379/0
+
+# === Rate Limiting ===
+RATE_LIMIT_ISSUE_TIMES=10
+RATE_LIMIT_ISSUE_WINDOW=60
+RATE_LIMIT_BATCH_TIMES=3
+RATE_LIMIT_BATCH_WINDOW=60
+
+# === AWG Server ===
+AWG_CONTAINER_NAME=amnezia-awg
+AWG_ENDPOINT=<ваш-IP>:443
+AWG_DNS=8.8.8.8
+AWG_SUBNET=10.8.1.0/24
+AWG_SERVER_LISTEN_PORT=443
+
+# === AWG Обфускация (СОВПАДАЕТ с awg0.conf!) ===
+AWG_JC=5
+AWG_JMIN=100
+AWG_JMAX=500
+AWG_S1=50
+AWG_S2=40
+AWG_H1=956725763
+AWG_H2=1815549167
+AWG_H3=3739528785
+AWG_H4=1269349381
+
+# === Database ===
+PG_USER=amnezia_api
+PG_PASSWORD=<ваш-пароль-openssl-rand-hex-24>
+PG_DB=amnezia
+PG_HOST=postgres
+PG_PORT=5432
+DATABASE_URL=postgresql+asyncpg://amnezia_api:<тот-же-пароль>@postgres:5432/amnezia
+
+# === Docker ===
+DOCKER_GID=<результат stat -c '%g' /var/run/docker.sock>
+
+# === Logging ===
+LOG_LEVEL=INFO
+```
+
+### 7.3 Критическое правило
+
+> **Параметры AWG_JC, AWG_JMIN, AWG_JMAX, AWG_S1, AWG_S2, AWG_H1–AWG_H4 в `.env`
+> ДОЛЖНЫ ТОЧНО СОВПАДАТЬ с параметрами в `/opt/amnezia/awg/awg0.conf`.**
+>
+> Если они различаются, клиентские конфиги не смогут подключиться к серверу.
+
+---
+
+## 8. Запуск и проверка
+
+### 8.1 Запуск
+
+```bash
+cd /opt/amnezia-api
+
+# Собрать и запустить
+docker compose up -d --build
+
+# Проверить статус контейнеров
+docker compose ps
+
+# Ожидаемый результат:
+# amnezia-api     running (healthy)
+# amnezia-pg      running (healthy)
+# amnezia-redis   running (healthy)
+```
+
+### 8.2 Проверка логов
+
+```bash
+# API логи
+docker compose logs -f amnezia-api
+
+# Ожидаемые сообщения:
+# "database ready (migrations managed by Alembic)"
+# "rate limiter ready"
+# "api started"
+```
+
+### 8.3 Health Check
+
+```bash
+curl -s -H "Authorization: Bearer <ваш-токен>" \
+  http://localhost:8000/api/v1/health | python3 -m json.tool
+```
+
+Ожидаемый ответ:
+```json
+{
+    "status": "healthy",
+    "database": "ok",
+    "awg_container": "running",
+    "awg_interface": "awg0",
+    "active_peers": 0,
+    "free_ips": 252
+}
+```
+
+### 8.4 Swagger UI
+
+Откройте `http://<ваш-IP>:8000/docs` (только если порт открыт, или через SSH-туннель):
+```bash
+ssh -L 8000:localhost:8000 deployer@<ваш-сервер>
+# Затем откройте http://localhost:8000/docs в браузере
+```
+
+---
+
+## 9. Reverse Proxy (Nginx + HTTPS)
+
+### 9.1 Установка
+
+```bash
+sudo apt install -y nginx certbot python3-certbot-nginx
+```
+
+### 9.2 SSL-сертификат
+
+```bash
+sudo certbot certonly --nginx -d api.yourdomain.com
+```
+
+### 9.3 Конфигурация Nginx
+
+```nginx
+# /etc/nginx/sites-available/amnezia-api
+server {
+    listen 443 ssl http2;
+    server_name api.yourdomain.com;
+
+    ssl_certificate /etc/letsencrypt/live/api.yourdomain.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.yourdomain.com/privkey.pem;
+    ssl_protocols TLSv1.3;
+    ssl_ciphers EECDH+AESGCM:EDH+AESGCM;
+
+    # Security headers
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Таймауты для batch-issue (может быть долгим)
+        proxy_read_timeout 120s;
+    }
+
+    # Запретить доступ к метрикам снаружи
+    location /metrics {
+        deny all;
+        return 404;
+    }
+}
+
+# Редирект HTTP → HTTPS
+server {
+    listen 80;
+    server_name api.yourdomain.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/amnezia-api /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 9.4 Обновить FORWARDED_ALLOW_IPS
+
+В `.env`:
+```dotenv
+FORWARDED_ALLOW_IPS=127.0.0.1
+```
+
+Перезапустить API:
+```bash
+docker compose restart amnezia-api
+```
+
+---
+
+## 10. Первый клиент
+
+### 10.1 Выдача конфигурации
+
+```bash
+curl -X POST https://api.yourdomain.com/api/v1/clients/issue \
+  -H "Authorization: Bearer <ваш-токен>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "test-client-01", "user_id": "admin"}' | python3 -m json.tool
+```
+
+Ответ содержит:
+- `config_text` — полный `.conf` файл для клиента
+- `qr_svg` — SVG QR-код
+- `vpn_link` — `vpn://` deep-link для AmneziaVPN приложения
+
+### 10.2 Установка на клиенте
+
+1. **Android**: [AmneziaWG (Google Play)](https://play.google.com/store/apps/details?id=org.amnezia.awg) или [AmneziaVPN](https://amnezia.org)
+2. **iOS**: [AmneziaWG (App Store)](https://apps.apple.com/app/amneziawg/id6478942365) или AmneziaVPN
+3. **Windows**: [AmneziaWG Windows](https://github.com/amnezia-vpn/amneziawg-windows-client/releases)
+4. **Linux**: `awg-quick up client.conf`
+
+### 10.3 Проверка подключения
+
+```bash
+# На сервере — проверить что peer подключился
+docker exec amnezia-awg awg show awg0
+
+# Через API
+curl -s -H "Authorization: Bearer <ваш-токен>" \
+  https://api.yourdomain.com/api/v1/health
+# active_peers должен показывать 1
+```
+
+---
+
+## 11. Мониторинг и обслуживание
+
+### 11.1 Prometheus метрики
+
+API экспортирует метрики на `/metrics`:
+
+| Метрика | Тип | Описание |
+|---------|-----|----------|
+| `vpn_clients_issued_total` | Counter | Всего выданных клиентов |
+| `vpn_clients_revoked_total` | Counter | Всего отозванных |
+| `vpn_clients_expired_total` | Counter | Автоматически истёкших |
+| `vpn_clients_active` | Gauge | Текущие активные клиенты |
+| `vpn_ip_pool_available` | Gauge | Свободные IP-адреса |
+
+### 11.2 Бэкап PostgreSQL
+
+```bash
+# Бэкап (добавить в cron)
+docker exec amnezia-pg pg_dump -U amnezia_api amnezia > /backup/amnezia_$(date +%Y%m%d).sql
+
+# Восстановление
+cat /backup/amnezia_20260307.sql | docker exec -i amnezia-pg psql -U amnezia_api amnezia
+```
+
+### 11.3 Обновление
+
+```bash
+cd /opt/amnezia-api
+git pull
+docker compose up -d --build
+# Alembic миграции применяются автоматически при старте контейнера
+```
+
+### 11.4 Ротация логов
+
+Docker-контейнеры по умолчанию хранят логи без лимита. Добавьте в `/etc/docker/daemon.json`:
+
+```json
+{
+  "log-driver": "json-file",
+  "log-opts": {"max-size": "50m", "max-file": "3"}
+}
+```
+
+```bash
+sudo systemctl restart docker
+```
+
+---
+
+## 12. Обход DPI: стратегия для России
+
+### 12.1 Что блокирует ТСПУ в 2025–2026
+
+| Протокол | Статус | Детали |
+|----------|--------|--------|
+| WireGuard | **Заблокирован** | С августа 2024, фиксированные заголовки |
+| OpenVPN | **Заблокирован** | Opcode `0x38`, паттерны TLS |
+| IPsec/IKEv2 | **Заблокирован** | С 2022–2023 |
+| Shadowsocks | **На мобильном заблокирован** | Энтропийный анализ, с октября 2024 |
+| AmneziaWG 1.0 | **Заблокирован** | С июля 2025, обнаружены сигнатуры |
+| AmneziaWG 1.5 | **Работает** | Переработанные паттерны |
+| **AmneziaWG 2.0** | **Работает** | Динамические заголовки + CPS мимикрия |
+| VLESS/XRay Reality | Частично тестируется | Блокировки начались с ноября 2025 |
+
+### 12.2 Ключевые принципы
+
+1. **Уникальные параметры на каждый сервер** — не дублируйте H1–H4 между серверами
+2. **443/UDP порт** — маскировка под QUIC, блокировка сломает пол-интернета
+3. **CPS-мимикрия** — I1 с QUIC-заголовком делает хэндшейк неотличимым от QUIC
+4. **DNS внутри туннеля** — `AllowedIPs = 0.0.0.0/0`, DNS = `8.8.8.8`
+5. **Нет Cloudflare DNS** — `1.1.1.1` периодически блокируется
+6. **Резервные сервера** — минимум 2 в разных странах/провайдерах
+7. **Мониторинг** — [dpidetector.org](https://dpidetector.org/) для отслеживания блокировок по регионам
+
+### 12.3 Чего НЕЛЬЗЯ делать
+
+- Использовать порт 51820 (стандартный WG порт)
+- Оставлять H1–H4 = 0 (AWG становится обычным WireGuard)
+- Ставить Jmax ≥ MTU (фрагментация = красный флаг)
+- Дублировать параметры обфускации между клиентами
+- Публиковать свои H1–H4 значения (компрометирует уникальность)
+- Открывать панель управления (Swagger UI) на публичный IP
+
+### 12.4 Ресурсы мониторинга
+
+- **[dpidetector.org](https://dpidetector.org/)** — краудсорсинг: какие протоколы блокируются в каких регионах РФ
+- **[t.me/amnezia_vpn](https://t.me/amnezia_vpn)** — Telegram-канал Amnezia, оперативные отчёты о блокировках
+- **[ntc.party](https://ntc.party/c/community/amnezia/17)** — форум NTC, техническое обсуждение обхода DPI
+- **Health endpoint API** — мониторьте `active_peers`; резкое падение = DPI обнаружила сигнатуру
+
+---
+
+## 13. Troubleshooting
+
+### API не стартует
+
+```bash
+docker compose logs amnezia-api 2>&1 | head -50
+```
+
+| Ошибка | Решение |
+|--------|---------|
+| `API_BEARER_TOKEN must be set` | Сгенерируйте токен и вставьте в `.env` |
+| `connection refused` (asyncpg) | PostgreSQL ещё не готов или `DATABASE_URL` неверный |
+| `Cannot connect to Docker` | `DOCKER_GID` не совпадает с `stat -c '%g' /var/run/docker.sock` |
+| `redis.exceptions.ConnectionError` | Redis не запущен или `REDIS_URL` неверный |
+
+### Клиент не подключается
+
+| Симптом | Решение |
+|---------|---------|
+| Timeout | Проверьте `ufw allow 443/udp`, параметры H1–H4 совпадают |
+| Handshake fails | Параметры обфускации в `.env` ≠ `awg0.conf` |
+| DNS не работает | `AWG_DNS=8.8.8.8`, `AllowedIPs = 0.0.0.0/0` |
+| Медленно | Уменьшите S4 (affects every data packet) |
+
+### Проверка AWG-контейнера
+
+```bash
+# Статус интерфейса
+docker exec amnezia-awg awg show awg0
+
+# Проверка конфига
+docker exec amnezia-awg cat /opt/amnezia/awg/awg0.conf
+
+# Логи контейнера
+docker logs amnezia-awg --tail 50
+
+# Тест connectivity
+docker exec amnezia-awg ping -c 3 8.8.8.8
+```
+
+---
+
+## Чек-лист перед запуском
+
+- [ ] Сервер вне юрисдикции РФ
+- [ ] Docker + Docker Compose установлены
+- [ ] IP forwarding включен (`sysctl net.ipv4.ip_forward`)
+- [ ] AWG 2.0 контейнер запущен (`docker ps | grep amnezia-awg`)
+- [ ] AWG интерфейс поднят (`docker exec amnezia-awg awg show awg0`)
+- [ ] Серверный публичный ключ сохранён
+- [ ] `.env` создан из `.env.example` с уникальными значениями
+- [ ] `API_BEARER_TOKEN` сгенерирован (≥32 символа)
+- [ ] `PG_PASSWORD` сгенерирован и вставлен в `DATABASE_URL`
+- [ ] `AWG_ENDPOINT` = ваш внешний IP:443
+- [ ] Параметры обфускации в `.env` совпадают с `awg0.conf`
+- [ ] `DOCKER_GID` совпадает с `stat -c '%g' /var/run/docker.sock`
+- [ ] `docker compose up -d --build` → все 3 контейнера healthy
+- [ ] Health endpoint возвращает `"status": "healthy"`
+- [ ] Тестовый клиент подключается и получает интернет
+- [ ] Nginx + HTTPS настроен (production)
+- [ ] UFW: открыты только 22/tcp, 443/udp, (443/tcp для HTTPS API)
+- [ ] Бэкап PostgreSQL настроен (cron)
