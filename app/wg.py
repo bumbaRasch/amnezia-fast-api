@@ -63,7 +63,7 @@ def get_used_ips_from_config(config_text: str) -> set[ipaddress.IPv4Address]:
             try:
                 iface = ipaddress.IPv4Interface(part)
                 used.add(iface.ip)
-            except (ValueError, ipaddress.AddressValueError):
+            except ValueError, ipaddress.AddressValueError:
                 continue
     return used
 
