@@ -21,6 +21,7 @@ os.environ["RATE_LIMIT_BATCH_WINDOW"] = "1"
 os.environ["RATE_LIMIT_DEFAULT_TIMES"] = "9999"
 os.environ["RATE_LIMIT_DEFAULT_WINDOW"] = "1"
 os.environ["EXPIRY_CHECK_INTERVAL"] = "0"  # disable background expiry task in tests
+os.environ["AWG_I1"] = ""  # CPS I-params empty by default — tests must opt-in via mock
 
 # Patch redis.asyncio.from_url → fakeredis BEFORE app import.
 # This ensures the lifespan connects to in-memory fakeredis, not real Redis.
