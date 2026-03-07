@@ -11,8 +11,8 @@ updates:
     labels:
       - "dependencies"
     groups:
-      production:
-        dependency-type: "production"
+      all-pip:
+        patterns: ["*"]
 
   # GitHub Actions
   - package-ecosystem: "github-actions"

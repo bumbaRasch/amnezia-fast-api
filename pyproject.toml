@@ -29,11 +29,11 @@ ignore = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [
-    "Depends", "fastapi.Depends",
-    "Query", "fastapi.Query",
-    "Path", "fastapi.Path",
-    "Body", "fastapi.Body",
-    "Header", "fastapi.Header",
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
 ]
 
 [tool.ruff.lint.isort]
