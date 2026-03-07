@@ -242,6 +242,11 @@ class Client(Base):
         "Server", back_populates="clients", lazy="joined"
     )
 
+    @property
+    def server_name(self) -> str | None:
+        """Derived from the joined server relationship for Pydantic mapping."""
+        return self.server.name if self.server else None
+
     def __repr__(self) -> str:
         return f"<Client id={self.id} name={self.name!r} status={self.status}>"
 

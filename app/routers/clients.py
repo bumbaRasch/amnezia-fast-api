@@ -363,6 +363,7 @@ async def _issue_one(
     return ClientIssueResponse(
         id=client.id,
         server_id=server.id,
+        server_name=server.name,
         name=client.name,
         user_id=client.user_id,
         vpn_ip=client.vpn_ip,

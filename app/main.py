@@ -184,13 +184,14 @@ async def security_headers_middleware(request: Request, call_next) -> Response:
 
 
 # ── API v1 router ────────────────────────────────────────────────
-from app.routers import audit, clients, health  # noqa: E402
+from app.routers import audit, clients, health, servers  # noqa: E402
 from app.routers.health import ping_router  # noqa: E402
 
 app.include_router(ping_router)  # unauthenticated liveness probe at /ping
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(clients.router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
+app.include_router(servers.router, prefix="/api/v1")
 
 # ── Prometheus metrics (/metrics, unauthenticated for scraper) ───
 if settings.enable_metrics:

@@ -87,14 +87,52 @@ DB_POOL_CHECKEDIN = Gauge(
     "DB connections available (idle) in pool",
 )
 
+# ── Per-server gauges (new — Day 4) ──────────────────────────────
+
+SERVER_ACTIVE_PEERS = Gauge(
+    "vpn_server_active_peers",
+    "Active peers on a specific server",
+    ["server_id", "server_name"],
+)
+
+SERVER_FREE_IPS = Gauge(
+    "vpn_server_free_ips",
+    "Free IP addresses on a specific server",
+    ["server_id", "server_name"],
+)
+
+SERVER_HEALTH_STATUS = Gauge(
+    "vpn_server_health_status",
+    "Server health status (1.0=ok, 0.5=degraded, 0.0=unreachable)",
+    ["server_id", "server_name"],
+)
+
+SERVER_CAPACITY = Gauge(
+    "vpn_server_capacity",
+    "Max client capacity of a server",
+    ["server_id", "server_name"],
+)
+
+# ── Operational counters (new — Day 4) ───────────────────────────
+
+SERVERS_CREATED = Counter(
+    "vpn_servers_created_total",
+    "Total number of servers registered",
+)
+
+SERVERS_DELETED = Counter(
+    "vpn_servers_decommissioned_total",
+    "Total number of servers decommissioned",
+)
+
 
 async def refresh_gauges() -> None:
-    """Query the DB and update gauge values.
+    """Query the DB and update gauge values — both aggregate and per-server.
 
     Imports are deferred to avoid circular dependencies with database/models.
     """
     from app.database import async_session, engine
-    from app.models import Client, ClientStatus, Server
+    from app.models import Client, ClientStatus, Server, ServerStatus
 
     try:
         async with async_session() as db:
@@ -116,25 +154,44 @@ async def refresh_gauges() -> None:
             CLIENTS_BY_STATUS.labels(status="revoked").set(revoked_count)
             CLIENTS_BY_STATUS.labels(status="expired").set(expired_count)
 
-            # IP pool capacity — aggregate across all active servers
+            # ── Per-server metrics ────────────────────────────────
             servers_result = await db.execute(
-                select(Server.id, Server.subnet).where(Server.is_active.is_(True))
+                select(Server).where(Server.status != ServerStatus.decommissioned.value)
             )
+            servers = servers_result.scalars().all()
+
             total_usable = 0
             total_used = 0
-            for server_id, subnet in servers_result.all():
-                net = ipaddress.IPv4Network(subnet, strict=False)
-                total_usable += net.num_addresses - 3  # -network -broadcast -gateway
-                per_server = (
+            for server in servers:
+                sid = str(server.id)
+                sname = server.name
+
+                # Active clients on this server
+                server_active = (
                     await db.execute(
                         select(func.count(Client.id)).where(
-                            Client.server_id == server_id,
+                            Client.server_id == server.id,
                             Client.status == ClientStatus.active.value,
                         )
                     )
                 ).scalar_one()
-                total_used += per_server
 
+                SERVER_ACTIVE_PEERS.labels(server_id=sid, server_name=sname).set(
+                    server_active
+                )
+                SERVER_CAPACITY.labels(server_id=sid, server_name=sname).set(
+                    server.capacity
+                )
+
+                # Free IPs
+                net = ipaddress.IPv4Network(server.subnet, strict=False)
+                usable = net.num_addresses - 3  # -network -broadcast -gateway
+                free = max(usable - server_active, 0)
+                SERVER_FREE_IPS.labels(server_id=sid, server_name=sname).set(free)
+                total_usable += usable
+                total_used += server_active
+
+            # Aggregate IP pool
             IP_POOL_TOTAL.set(total_usable)
             IP_POOL_AVAILABLE.set(max(total_usable - total_used, 0))
 
@@ -150,6 +207,21 @@ async def refresh_gauges() -> None:
     except Exception:
         GAUGE_REFRESH_ERRORS.inc()
         logger.warning("metrics_gauge_refresh_failed", exc_info=True)
+
+
+def clear_server_metrics(server_id: int, server_name: str) -> None:
+    """Remove per-server gauge labels after decommission."""
+    labels = {"server_id": str(server_id), "server_name": server_name}
+    for gauge in (
+        SERVER_ACTIVE_PEERS,
+        SERVER_FREE_IPS,
+        SERVER_HEALTH_STATUS,
+        SERVER_CAPACITY,
+    ):
+        try:
+            gauge.remove(*labels.values())
+        except KeyError:
+            pass  # label combination never set — OK
 
 
 async def gauge_updater_loop(interval: int = 30) -> None:
