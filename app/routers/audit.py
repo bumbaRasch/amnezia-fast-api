@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import require_auth
-from app.database import get_db
+from app.auth import AuthIP
+from app.database import DB
 from app.models import AuditLog
 from app.schemas import AuditLogItem, PaginatedAuditResponse
 
@@ -16,10 +15,10 @@ router = APIRouter(prefix="/audit", tags=["audit"])
 
 @router.get("", response_model=PaginatedAuditResponse)
 async def list_audit(
+    db: DB,
+    _ip: AuthIP,
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=200, description="Items per page"),
-    db: AsyncSession = Depends(get_db),
-    _ip: str = Depends(require_auth),
 ):
     """Return paginated audit log entries."""
     # Count total

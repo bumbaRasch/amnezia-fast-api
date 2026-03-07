@@ -109,9 +109,13 @@ volumes:
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
 | `AUTH_IP_ALLOWLIST_CSV` | IP через запятую | _(пусто = все)_ |
-| `RATE_LIMIT_ISSUE` | Лимит issue | `10/minute` |
-| `RATE_LIMIT_BATCH` | Лимит batch | `3/minute` |
-| `RATE_LIMIT_DEFAULT` | Лимит по умолчанию | `60/minute` |
+| `REDIS_URL` | URL Redis для rate limiting | `redis://redis:6379/0` |
+| `RATE_LIMIT_ISSUE_TIMES` | Кол-во запросов issue за окно | `10` |
+| `RATE_LIMIT_ISSUE_WINDOW` | Окно (секунды) | `60` |
+| `RATE_LIMIT_BATCH_TIMES` | Кол-во запросов batch за окно | `3` |
+| `RATE_LIMIT_BATCH_WINDOW` | Окно (секунды) | `60` |
+| `RATE_LIMIT_DEFAULT_TIMES` | Кол-во общих запросов за окно | `60` |
+| `RATE_LIMIT_DEFAULT_WINDOW` | Окно (секунды) | `60` |
 
 ### Сеть & AWG
 | Переменная | Описание | По умолчанию |

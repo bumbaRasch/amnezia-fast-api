@@ -10,6 +10,10 @@ python-multipart==0.0.22
 cryptography==44.0.3
 qrcode[pil]==8.2
 httpx==0.28.1
-slowapi==0.1.9
+redis==7.1.0
+fastapi-limiter==0.2.0
 structlog==25.5.0
 prometheus-fastapi-instrumentator==7.1.0
+
+# test dependencies
+fakeredis==2.34.1

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hmac
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -72,3 +73,8 @@ async def require_auth(
     CQ-2: Renamed from ``auth`` to avoid name collision with the module.
     """
     return client_ip
+
+
+# ── Annotated DI types (modern FastAPI pattern) ──────────────────
+
+AuthIP = Annotated[str, Depends(require_auth)]

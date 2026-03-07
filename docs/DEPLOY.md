@@ -44,7 +44,9 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
 | `AUTH_IP_ALLOWLIST_CSV` | _(empty = all)_ | Restrict API access by IP |
 | `LOG_LEVEL` | `INFO` | `DEBUG` enables /docs |
 | `EXPIRY_CHECK_INTERVAL` | `300` | Auto-expire check (seconds, 0 = off) |
-| `RATE_LIMIT_ISSUE` | `10/minute` | Rate limit for issue endpoint |
+| `REDIS_URL` | `redis://redis:6379/0` | Redis URL for rate limiting |
+| `RATE_LIMIT_ISSUE_TIMES` | `10` | Max issue requests per window |
+| `RATE_LIMIT_ISSUE_WINDOW` | `60` | Window in seconds |
 
 ## 3. Architecture
 
@@ -55,11 +57,14 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
                            │ :8000
                     ┌──────▼───────┐
                     │  amnezia-api │ (FastAPI + uvicorn)
-                    └──┬───────┬───┘
-                       │       │ docker exec
-                ┌──────▼──┐ ┌──▼──────────┐
-                │ postgres │ │ amnezia-awg │ (UDP :45173)
-                └─────────┘ └─────────────┘
+                    └──┬──┬────┬───┘
+                       │  │    │ docker exec
+                ┌──────▼┐ │  ┌─▼───────────┐
+                │postgres│ │  │ amnezia-awg │ (UDP :45173)
+                └────────┘ │  └─────────────┘
+                     ┌─────▼──┐
+                     │ redis  │ (rate limiting)
+                     └────────┘
 ```
 
 ## 4. Database Migrations

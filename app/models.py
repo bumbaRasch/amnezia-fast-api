@@ -53,12 +53,20 @@ class Client(Base):
             postgresql_where=text("status = 'active'"),
             sqlite_where=text("status = 'active'"),
         ),
+        # TD-1: partial unique index — only one active client per vpn_ip
+        Index(
+            "uq_clients_vpn_ip_active",
+            "vpn_ip",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     user_id: Mapped[str | None] = mapped_column(String(128), index=True)
-    vpn_ip: Mapped[str] = mapped_column(String(45), unique=True, nullable=False)
+    vpn_ip: Mapped[str] = mapped_column(String(45), nullable=False)
     public_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
 
     # Per-client provisioning metadata (for auditing / server rebuild reference)

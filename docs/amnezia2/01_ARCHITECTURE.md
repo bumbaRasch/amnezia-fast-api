@@ -23,7 +23,8 @@
 | Контейнер | Роль | Порт |
 |-----------|------|------|
 | `amnezia-awg` | WireGuard data-plane (обфусцированный AWG 2.0) | UDP `45173` |
-| `amnezia-api` | Provisioning control-plane (FastAPI + PostgreSQL) | TCP `8000` |
+| `amnezia-api` | Provisioning control-plane (FastAPI + PostgreSQL + Redis) | TCP `8000` |
+| `amnezia-redis` | Rate limiting backend (Lua scripts, sorted sets) | TCP `6379` |
 | Caddy | HTTPS reverse proxy (не участвует в AWG) | TCP `443` |
 
 ## Сетевая модель
@@ -71,7 +72,7 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Observability | Prometheus `/metrics` с Bearer-auth: 3 HTTP-метрики + 7 бизнес-метрик (counters + gauges + IP pool capacity) |
 
 ## Принципы надёжности (практика 2026)
-- Минимум зависимостей (15 Python packages).
+- Минимум зависимостей (16 Python packages).
 - Быстро ротировать endpoint/порт при деградации DPI.
 - Иметь 2-3 резервных порта/хоста в warm-standby.
 - Полный аудит лог (issue/revoke/expire) с IP записывающего.

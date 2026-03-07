@@ -213,11 +213,19 @@ async def add_peer_to_server(public_key: str, preshared_key: str, vpn_ip: str) -
     iface = settings.awg_interface
     safe_ip_tag = vpn_ip.replace(".", "_")
 
-    # Write PSK to a temp file inside the container using safe exec form + shell echo
     psk_file = f"/tmp/_psk_{safe_ip_tag}"
-    # Use printf with shlex-quoted PSK to prevent injection
-    safe_psk = shlex.quote(preshared_key)
-    await _docker_exec_shell(f"printf '%s' {safe_psk} > {shlex.quote(psk_file)}")
+    # SEC-5: Write PSK via stdin pipe — no shell invocation needed
+    proc = await asyncio.create_subprocess_exec(
+        "docker", "exec", "-i", settings.awg_container_name,
+        "tee", psk_file,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate(input=preshared_key.encode())
+    if proc.returncode != 0:
+        logger.error("failed to write PSK file", stderr=stderr.decode())
+        raise RuntimeError("Failed to write PSK to container")
 
     try:
         # Add peer using exec form (no shell needed for wg set)
@@ -325,31 +333,43 @@ async def remove_peer_from_server(public_key: str) -> None:
 
 
 def _remove_peer_block(config_text: str, public_key: str) -> str:
-    """Remove a [Peer] block matching the given public key from config text."""
+    """Remove a [Peer] block matching the given public key from config text.
+
+    Uses a two-pass approach: first split config into blocks, then
+    reassemble excluding the block that contains the target public key.
+    Handles edge cases: last block in file, no trailing newline,
+    consecutive [Peer] blocks.
+    """
     lines = config_text.splitlines(keepends=True)
-    result: list[str] = []
-    skip = False
+    blocks: list[list[str]] = []
+    current_block: list[str] = []
+
     for line in lines:
         stripped = line.strip()
-        if stripped.lower() == "[peer]":
-            skip = False
-            result.append(line)
-            continue
-        if skip:
-            if stripped.lower().startswith("[") and stripped.lower() != "[peer]":
-                skip = False
-                result.append(line)
-            continue
-        if (
-            f"PublicKey = {public_key}" in line
-            or f"PublicKey={public_key}" in line.replace(" ", "")
-        ):
-            while result and result[-1].strip().lower() in ("[peer]", ""):
-                result.pop()
-            skip = True
-            continue
-        result.append(line)
-    return "".join(result)
+        if stripped.lower() in ("[interface]", "[peer]"):
+            if current_block:
+                blocks.append(current_block)
+            current_block = [line]
+        else:
+            current_block.append(line)
+
+    if current_block:
+        blocks.append(current_block)
+
+    # Filter out the [Peer] block containing the target public key
+    result_blocks: list[list[str]] = []
+    for block in blocks:
+        block_text = "".join(block)
+        is_peer = block[0].strip().lower() == "[peer]"
+        has_key = (
+            f"PublicKey = {public_key}" in block_text
+            or f"PublicKey={public_key}" in block_text.replace(" ", "")
+        )
+        if is_peer and has_key:
+            continue  # skip this block entirely
+        result_blocks.append(block)
+
+    return "".join("".join(b) for b in result_blocks)
 
 
 async def save_client_config_file(name: str, config_text: str) -> Path:
@@ -433,12 +453,28 @@ async def count_active_peers() -> int:
 
 
 async def count_free_ips() -> int:
-    """Count remaining free IPs in the subnet."""
+    """Count remaining free IPs in the subnet using DB as source of truth.
+
+    Matches _allocate_ip_from_db() — both use the database, not config file parsing.
+    """
     try:
-        config_text = await read_server_config()
-        used = get_used_ips_from_config(config_text)
+        from app.database import async_session
+        from app.models import Client, ClientStatus
+
+        async with async_session() as db:
+            from sqlalchemy import func, select
+
+            count = (
+                await db.execute(
+                    select(func.count(Client.id)).where(
+                        Client.status == ClientStatus.active.value
+                    )
+                )
+            ).scalar_one()
+
         net = ipaddress.IPv4Network(settings.awg_subnet, strict=False)
-        total_hosts = sum(1 for _ in net.hosts())
-        return total_hosts - len(used)
+        # Total usable: all hosts minus network, broadcast, and gateway (.1)
+        total_usable = net.num_addresses - 3  # -network -broadcast -gateway
+        return max(total_usable - count, 0)
     except Exception:
         return -1

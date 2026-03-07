@@ -18,7 +18,7 @@
 | **Docker socket** | Монтируется `:ro` (только чтение) |
 | **Bearer-token** | ≥32 символов, SecretStr, hmac.compare_digest |
 | **IP allowlist** | `AUTH_IP_ALLOWLIST_CSV` — ограничить до IP бота |
-| **Rate limiting** | slowapi — 10/min issue, 3/min batch, 60/min default |
+| **Rate limiting** | fastapi-limiter + Redis (Lua) — 10/min issue, 3/min batch, 60/min default |
 | **Security headers** | X-Content-Type-Options, X-Frame-Options, HSTS, Cache-Control: no-store |
 | **No Swagger in prod** | `/docs`, `/redoc`, `/openapi.json` скрыты при `LOG_LEVEL != DEBUG` |
 | **Error sanitization** | 5xx: generic message, validation: safe field info only |

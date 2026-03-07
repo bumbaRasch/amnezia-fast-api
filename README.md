@@ -21,13 +21,13 @@ REST API на FastAPI для массовой выдачи клиентских 
 |------|------------|
 | **Аутентификация** | Bearer-token (SecretStr, hmac.compare_digest — timing-safe) |
 | **IP allowlist** | Настроен через `ALLOWED_IPS` |
-| **Rate limiting** | slowapi — отдельные лимиты для issue/batch/default |
+| **Rate limiting** | fastapi-limiter + Redis — distributed лимиты для issue/batch/default |
 | **CORS** | Отключён по умолчанию; включается через `API_CORS_ORIGINS` |
 | **Trusted Hosts** | `TrustedHostMiddleware` |
 | **Security headers** | X-Content-Type-Options, X-Frame-Options, HSTS, X-Request-ID |
 | **Защита от инъекций** | Strict regex на имена, shlex.quote, docker exec form (без shell) |
 | **Path traversal** | Валидация + resolve() для путей клиентских конфигов |
-| **Race conditions** | asyncio.Lock для аллокации IP |
+| **Race conditions** | `pg_advisory_xact_lock` для аллокации IP |
 | **Zero Knowledge** | Приватные ключи, PSK и config_text **не хранятся в БД** — выдаются один раз и удаляются из памяти (OWASP CryptoStorage) |
 | **Секреты** | Приватные ключи отдаются ТОЛЬКО при выдаче (POST), не при GET |
 | **Контейнер** | Non-root user, read-only fs, no-new-privileges, tmpfs |
@@ -70,9 +70,11 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `API_PORT` | Порт API | `8000` |
 | `API_CORS_ORIGINS` | CORS origins через запятую | _(пусто = CORS off)_ |
 | `API_TRUSTED_HOSTS` | Trusted hosts через запятую | `*` |
-| `RATE_LIMIT_ISSUE` | Лимит на выдачу | `10/minute` |
-| `RATE_LIMIT_BATCH` | Лимит на массовую выдачу | `3/minute` |
-| `RATE_LIMIT_DEFAULT` | Лимит на прочие эндпоинты | `60/minute` |
+| `REDIS_URL` | URL Redis для rate limiting | `redis://localhost:6379/0` |
+| `RATE_LIMIT_ISSUE_TIMES` | Кол-во запросов issue за окно | `10` |
+| `RATE_LIMIT_ISSUE_WINDOW` | Окно лимита issue (сек) | `60` |
+| `RATE_LIMIT_BATCH_TIMES` | Кол-во запросов batch за окно | `3` |
+| `RATE_LIMIT_BATCH_WINDOW` | Окно лимита batch (сек) | `60` |
 | `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg` |
 | `AWG_ENDPOINT` | Внешний адрес:порт AWG | `wgde0.schenkencards.de:45173` |
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
@@ -149,7 +151,7 @@ curl "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
 │ (внешний)    │     │  /api/v1/                  │     │  (Docker)       │
 └─────────────┘     │  Bearer + IP ACL + Rate    │     │  UDP :45173     │
                     │  Limiting + Sec Headers    │     └─────────────────┘
-                    │  SQLite audit DB           │
+                    │  PostgreSQL + Redis (RL)   │
                     └──────────────────────────┘
                            │
                            ▼
@@ -162,8 +164,9 @@ curl "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
 
 1. **Pure Python X25519** — генерация ключей через `cryptography` без зависимости от `wg` бинарника
 2. **Docker exec (exec form)** — управление peers через `docker exec` без shell-интерпретации
-3. **SQLite** — легковесная БД для реестра клиентов и аудита
-4. **Двойная персистенция** — peer добавляется И в runtime (`wg set`), И в конфиг-файл
+3. **PostgreSQL** — async БД для реестра клиентов и аудита (pg_advisory_xact_lock для IP)
+4. **Redis** — distributed rate limiting через fastapi-limiter + Lua scripts
+5. **Двойная персистенция** — peer добавляется И в runtime (`wg set`), И в конфиг-файл
 5. **vpn:// deep-links** — формат AmneziaVPN клиента (zlib + base64url)
 6. **Timing-safe auth** — hmac.compare_digest предотвращает timing attacks
 

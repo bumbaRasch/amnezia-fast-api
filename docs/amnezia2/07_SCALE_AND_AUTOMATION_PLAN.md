@@ -20,7 +20,7 @@ Provisioning API полностью готов и покрыт тестами (6
 | Auto-expire (фоновая задача) | ✅ |
 | Удаление .conf при revoke/expire | ✅ |
 | Bearer-token + IP allowlist | ✅ |
-| Rate limiting (slowapi) | ✅ |
+| Rate limiting (fastapi-limiter + Redis) | ✅ |
 | Security headers + HSTS | ✅ |
 | Timing-safe auth (hmac.compare_digest) | ✅ |
 | Non-root контейнер + read-only FS | ✅ |
@@ -32,7 +32,7 @@ Provisioning API полностью готов и покрыт тестами (6
 | **CI/CD pipeline** (GitHub Actions: test + migrations + lint + docker) | ✅ |
 | **Prometheus `/metrics`** (auth-protected, 7 кастомных бизнес-метрик) | ✅ |
 | **Кастомные Prometheus gauges** (IP pool capacity, clients by status) | ✅ |
-| **65 тестов** (62 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
+| **74 тестов** (71 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
 
 ## Текущий поток выдачи
 1. Бот валидирует пользователя/лимиты.
@@ -49,6 +49,7 @@ Provisioning API полностью готов и покрыт тестами (6
 
 ### Средняя перспектива
 - [ ] mTLS между ботом и API
+- [x] Per-user client limits (`max_clients_per_user`)
 - [ ] Per-user rate limits / quotas
 - [ ] Webhook при issue/revoke (для внешних систем)
 

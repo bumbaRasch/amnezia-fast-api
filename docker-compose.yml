@@ -25,12 +25,30 @@ services:
     networks:
       - default
 
+  redis:
+    image: redis:7-alpine
+    container_name: amnezia-redis
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    networks:
+      - default
+
   amnezia-api:
     build: .
     container_name: amnezia-api
     restart: unless-stopped
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "${API_HOST:-127.0.0.1}:${API_PORT:-8000}:${API_PORT:-8000}"

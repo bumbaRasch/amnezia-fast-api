@@ -11,6 +11,8 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
          ↓
    PostgreSQL (async via asyncpg)
          ↓
+   Redis (rate limiting via fastapi-limiter + Lua scripts)
+         ↓
    /opt/amnezia/awg/{awg0.conf, clients/*.conf}
 ```
 
@@ -32,6 +34,7 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 | `app/metrics.py` | Custom Prometheus business metrics: 3 counters + 4 gauges + background refresh loop |
 | `app/qr.py` | QR code SVG generation for client configs |
 | `app/vpn_link.py` | `vpn://` deep-link encoding/decoding for mobile apps |
+| `app/rate_limit.py` | Redis-backed rate limiting: `setup_rate_limiter()`, `teardown_rate_limiter()`, `require_issue_limit`, `require_batch_limit` dependencies |
 
 ## Conventions & patterns
 
@@ -48,10 +51,11 @@ FastAPI (:8000) → docker exec → amnezia-awg container (UDP :45173)
 ## Testing
 
 ```bash
-python -m pytest tests/ -v --tb=short    # 62 tests (non-Docker), ~2s
+python -m pytest tests/ -v --tb=short    # 74 tests (non-Docker), ~2s
 ```
 
 - **In-memory SQLite** (`sqlite+aiosqlite://`) via `conftest.py` — no Docker/PG needed for tests
+- **In-memory fakeredis** — `redis.asyncio.from_url` patched to return `fakeredis.FakeAsyncRedis()` before app import
 - **All Docker/filesystem calls are mocked** via `mock_wg` fixture in `conftest.py` (patches `app.routers.clients.*`)
 - IP allocator mock: `_sequential_ips()` returns `10.8.1.3`, `.4`, `.5`... — patch target is `app.routers.clients._allocate_ip_from_db`
 - Expiry tests: patch `app.services.expiry.async_session` with test session, and `app.services.expiry.remove_peer_from_server` / `delete_client_config_file`
@@ -73,3 +77,4 @@ python -m pytest tests/ -v --tb=short    # 62 tests (non-Docker), ~2s
 - **Never use** `HTTPException` for success responses — use `JSONResponse`
 - **Never use** `logging.getLogger` — use `get_logger()` from `app.logging_config`
 - **Never import** `prometheus_client` directly in routers — use symbols from `app.metrics`
+- **Never use** `slowapi` — replaced by fastapi-limiter + Redis (slowapi uses deprecated `asyncio.iscoroutinefunction`)

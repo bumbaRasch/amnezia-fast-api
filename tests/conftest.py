@@ -13,10 +13,23 @@ import os
 os.environ["API_BEARER_TOKEN"] = "test-token-that-is-definitely-longer-than-32-chars"
 os.environ["AUTH_IP_ALLOWLIST_CSV"] = ""  # allow all for tests
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"  # in-memory
-os.environ["RATE_LIMIT_ISSUE"] = "9999/minute"  # disable rate limits in tests
-os.environ["RATE_LIMIT_BATCH"] = "9999/minute"
-os.environ["RATE_LIMIT_DEFAULT"] = "9999/minute"
+os.environ["REDIS_URL"] = "redis://fake"  # overridden by fakeredis in setup
+os.environ["RATE_LIMIT_ISSUE_TIMES"] = "9999"
+os.environ["RATE_LIMIT_ISSUE_WINDOW"] = "1"
+os.environ["RATE_LIMIT_BATCH_TIMES"] = "9999"
+os.environ["RATE_LIMIT_BATCH_WINDOW"] = "1"
+os.environ["RATE_LIMIT_DEFAULT_TIMES"] = "9999"
+os.environ["RATE_LIMIT_DEFAULT_WINDOW"] = "1"
 os.environ["EXPIRY_CHECK_INTERVAL"] = "0"  # disable background expiry task in tests
+
+# Patch redis.asyncio.from_url → fakeredis BEFORE app import.
+# This ensures the lifespan connects to in-memory fakeredis, not real Redis.
+from unittest.mock import patch as _mock_patch
+import fakeredis
+_mock_patch(
+    "redis.asyncio.from_url",
+    side_effect=lambda *a, **kw: fakeredis.FakeAsyncRedis(),
+).start()
 
 from pathlib import Path
 from unittest.mock import AsyncMock, patch

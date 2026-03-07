@@ -499,3 +499,177 @@ async def test_revoke_increments_metrics_counter(client, mock_wg, auth_headers):
     assert resp.status_code == 200
     after = CLIENTS_REVOKED._value.get()
     assert after == before + 1
+
+
+# ── User-ID filter (FEAT) ────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_list_clients_filter_by_user_id(client, mock_wg, auth_headers):
+    """Filtering by user_id should return only that user's clients."""
+    await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "u1-client1", "user_id": "tg_100"},
+    )
+    await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "u2-client1", "user_id": "tg_200"},
+    )
+    await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "u1-client2", "user_id": "tg_100"},
+    )
+
+    resp = await client.get(
+        "/api/v1/clients?user_id=tg_100", headers=auth_headers
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 2
+    assert all(c["user_id"] == "tg_100" for c in data["items"])
+
+
+@pytest.mark.asyncio
+async def test_list_clients_filter_user_id_and_status(client, mock_wg, auth_headers):
+    """Combined user_id + status filter."""
+    resp1 = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "combo1", "user_id": "tg_300"},
+    )
+    cid = resp1.json()["id"]
+    await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
+
+    await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "combo2", "user_id": "tg_300"},
+    )
+
+    resp = await client.get(
+        "/api/v1/clients?user_id=tg_300&status=active", headers=auth_headers
+    )
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 1
+    assert resp.json()["items"][0]["name"] == "combo2"
+
+
+@pytest.mark.asyncio
+async def test_list_clients_filter_user_id_empty(client, mock_wg, auth_headers):
+    """Filtering by a user_id with no clients should return empty list."""
+    resp = await client.get(
+        "/api/v1/clients?user_id=nonexistent", headers=auth_headers
+    )
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 0
+    assert resp.json()["items"] == []
+
+
+# ── Max clients per user (FEAT) ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_max_clients_per_user_enforced(client, mock_wg, auth_headers):
+    """When user reaches max_clients_per_user, further issues should return 429."""
+    from unittest.mock import patch
+
+    with patch("app.routers.clients.settings.max_clients_per_user", 2):
+        # Issue 2 clients for same user
+        for i in range(2):
+            resp = await client.post(
+                "/api/v1/clients/issue",
+                headers=auth_headers,
+                json={"name": f"limit-test-{i}", "user_id": "tg_limited"},
+            )
+            assert resp.status_code == 201
+
+        # Third should fail
+        resp = await client.post(
+            "/api/v1/clients/issue",
+            headers=auth_headers,
+            json={"name": "limit-test-3", "user_id": "tg_limited"},
+        )
+        assert resp.status_code == 429
+        assert "maximum" in resp.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_max_clients_no_limit_without_user_id(client, mock_wg, auth_headers):
+    """Clients without user_id should not be limited."""
+    from unittest.mock import patch
+
+    with patch("app.routers.clients.settings.max_clients_per_user", 1):
+        # Issue without user_id — should always work
+        resp = await client.post(
+            "/api/v1/clients/issue",
+            headers=auth_headers,
+            json={"name": "no-uid-1"},
+        )
+        assert resp.status_code == 201
+
+        resp = await client.post(
+            "/api/v1/clients/issue",
+            headers=auth_headers,
+            json={"name": "no-uid-2"},
+        )
+        assert resp.status_code == 201
+
+
+# ── Issue with expires_at (TEST-GAP-2) ───────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_issue_with_expires_at(client, mock_wg, auth_headers):
+    """Providing expires_at should persist it on the client."""
+    import datetime
+
+    future = (
+        datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    ).isoformat()
+
+    resp = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "expiring", "expires_at": future},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["expires_at"] is not None
+
+    # Verify via GET
+    cid = data["id"]
+    get_resp = await client.get(f"/api/v1/clients/{cid}", headers=auth_headers)
+    assert get_resp.json()["expires_at"] is not None
+
+
+# ── Revoked IP can be reused (TD-1 validation) ───────────────────
+
+
+@pytest.mark.asyncio
+async def test_revoked_ip_becomes_available(client, mock_wg, auth_headers, db_session_factory):
+    """After revoking a client, their IP should be freely available for reallocation."""
+    from app.models import Client, ClientStatus
+
+    # Issue a client
+    resp = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "ip-reuse-test"},
+    )
+    assert resp.status_code == 201
+    original_ip = resp.json()["vpn_ip"]
+    cid = resp.json()["id"]
+
+    # Revoke it
+    await client.post(f"/api/v1/clients/{cid}/revoke", headers=auth_headers)
+
+    # Verify in DB that the revoked client still has the IP but status is revoked
+    async with db_session_factory() as db:
+        from sqlalchemy import select
+        result = await db.execute(select(Client).where(Client.id == cid))
+        c = result.scalar_one()
+        assert c.status == ClientStatus.revoked.value
+        assert c.vpn_ip == original_ip

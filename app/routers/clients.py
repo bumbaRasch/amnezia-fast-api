@@ -17,16 +17,14 @@ import ipaddress
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import require_auth
+from app.auth import require_auth, AuthIP
 from app.config import settings
 from app.crypto import generate_keypair, generate_psk
-from app.database import get_db
+from app.database import get_db, DB
 from app.logging_config import get_logger
 from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
 from app.models import AuditLog, Client, ClientStatus
@@ -40,6 +38,7 @@ from app.schemas import (
     ClientRevokeRequest,
     PaginatedClientsResponse,
 )
+from app.rate_limit import require_batch_limit, require_issue_limit
 from app.vpn_link import conf_to_vpn_link
 from app.wg import (
     add_peer_to_server,
@@ -52,8 +51,6 @@ from app.wg import (
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/clients", tags=["clients"])
-
-limiter = Limiter(key_func=get_remote_address)
 
 # Advisory lock ID for IP allocation serialisation (arbitrary constant).
 _ALLOC_LOCK_ID = 0xA110C10
@@ -143,6 +140,21 @@ async def _issue_one(
             status_code=status.HTTP_409_CONFLICT,
             detail="Client name conflict",
         )
+
+    # Enforce per-user client limit
+    if req.user_id and settings.max_clients_per_user > 0:
+        user_count_result = await db.execute(
+            select(func.count(Client.id)).where(
+                Client.user_id == req.user_id,
+                Client.status == ClientStatus.active.value,
+            )
+        )
+        user_count = user_count_result.scalar_one()
+        if user_count >= settings.max_clients_per_user:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"User has reached the maximum of {settings.max_clients_per_user} active clients",
+            )
 
     # Generate keys (in memory only)
     private_key, public_key = generate_keypair()
@@ -238,14 +250,16 @@ def _client_to_read_response(client: Client) -> ClientReadResponse:
 
 
 @router.post(
-    "/issue", response_model=ClientIssueResponse, status_code=status.HTTP_201_CREATED
+    "/issue",
+    response_model=ClientIssueResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_issue_limit)],
 )
-@limiter.limit(settings.rate_limit_issue)
 async def issue_client(
     request: Request,
     req: ClientIssueRequest,
-    db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(require_auth),
+    db: DB,
+    client_ip: AuthIP,
 ):
     """Issue a new AmneziaWG client configuration."""
     await _acquire_allocation_lock(db)
@@ -270,13 +284,13 @@ async def issue_client(
     "/batch-issue",
     response_model=BatchIssueResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_batch_limit)],
 )
-@limiter.limit(settings.rate_limit_batch)
 async def batch_issue_clients(
     request: Request,
     req: BatchIssueRequest,
-    db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(require_auth),
+    db: DB,
+    client_ip: AuthIP,
 ):
     """Batch-issue multiple client configurations at once (up to 100)."""
     issued: list[ClientIssueResponse] = []
@@ -307,19 +321,39 @@ async def batch_issue_clients(
             logger.exception("batch issue error", client_name=client_req.name)
 
     if issued:
-        await db.commit()
+        try:
+            await db.commit()
+        except Exception:
+            logger.exception("batch commit failed — rolling back AWG peers")
+            # Best-effort cleanup: remove peers that were added to AWG runtime
+            for resp in issued:
+                try:
+                    await remove_peer_from_server(resp.public_key)
+                except Exception:
+                    logger.warning(
+                        "failed to rollback peer from AWG",
+                        public_key=resp.public_key[:8],
+                    )
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Batch commit failed — changes rolled back",
+            )
         CLIENTS_ISSUED.inc(len(issued))
     return BatchIssueResponse(issued=issued, errors=errors)
 
 
-@router.post("/{client_id}/revoke", response_model=ClientReadResponse)
-@limiter.limit(settings.rate_limit_issue)
+@router.post(
+    "/{client_id}/revoke",
+    response_model=ClientReadResponse,
+    dependencies=[Depends(require_issue_limit)],
+)
 async def revoke_client(
     request: Request,
     client_id: int,
     body: ClientRevokeRequest | None = None,
-    db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(require_auth),
+    db: DB = None,
+    client_ip: AuthIP = None,
 ):
     """Revoke an existing client (remove peer, mark as revoked).
 
@@ -369,27 +403,32 @@ async def revoke_client(
 @router.get("", response_model=PaginatedClientsResponse)
 async def list_clients(
     request: Request,
+    db: DB,
+    _ip: AuthIP,
     status_filter: ClientStatus | None = Query(
         None,
         alias="status",
         description="Filter by status: active, revoked, expired",
     ),
+    user_id: str | None = Query(None, description="Filter by external user ID (e.g. Telegram ID)"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=200, description="Items per page"),
-    db: AsyncSession = Depends(get_db),
-    _ip: str = Depends(require_auth),
 ):
     """List all clients, optionally filtered by status. ARCH-2: Paginated with total."""
     # Count total
     count_q = select(func.count(Client.id))
     if status_filter:
         count_q = count_q.where(Client.status == status_filter.value)
+    if user_id:
+        count_q = count_q.where(Client.user_id == user_id)
     total = (await db.execute(count_q)).scalar_one()
 
     # Fetch page
     q = select(Client).order_by(Client.created_at.desc())
     if status_filter:
         q = q.where(Client.status == status_filter.value)
+    if user_id:
+        q = q.where(Client.user_id == user_id)
     q = q.offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(q)
 
@@ -405,8 +444,8 @@ async def list_clients(
 async def get_client(
     request: Request,
     client_id: int,
-    db: AsyncSession = Depends(get_db),
-    _ip: str = Depends(require_auth),
+    db: DB,
+    _ip: AuthIP,
 ):
     """Get a specific client's details (NO secret material — only metadata)."""
     result = await db.execute(select(Client).where(Client.id == client_id))

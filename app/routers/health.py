@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import require_auth
-from app.database import get_db
+from app.auth import AuthIP
+from app.database import DB
 from app.logging_config import get_logger
 from app.schemas import HealthResponse
 from app.wg import count_active_peers, count_free_ips, is_container_running
@@ -19,8 +18,8 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health", response_model=HealthResponse)
 async def health(
-    db: AsyncSession = Depends(get_db),
-    client_ip: str = Depends(require_auth),
+    db: DB,
+    client_ip: AuthIP,
 ):
     container = await is_container_running()
     peers = await count_active_peers() if container else 0

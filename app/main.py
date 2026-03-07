@@ -16,9 +16,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.auth import require_auth
@@ -26,17 +23,12 @@ from app.config import settings
 from app.database import engine
 from app.logging_config import get_logger, setup_logging
 from app.metrics import gauge_updater_loop
+from app import rate_limit
 from app.services.expiry import expiry_loop
 
 # CQ-7: structured JSON logging
 setup_logging(settings.log_level)
 logger = get_logger(__name__)
-
-# ── Rate limiter ──────────────────────────────────────────────────
-limiter = Limiter(
-    key_func=get_remote_address, default_limits=[settings.rate_limit_default]
-)
-
 
 # ── Lifespan (replaces deprecated on_event) ──────────────────────
 @asynccontextmanager
@@ -54,6 +46,9 @@ async def lifespan(app: FastAPI):
     if settings.enable_metrics:
         gauge_task = asyncio.create_task(gauge_updater_loop(30))
 
+    # Redis-backed rate limiter
+    redis_conn = await rate_limit.setup_rate_limiter()
+
     logger.info(
         "api started",
         host=settings.api_host,
@@ -62,6 +57,7 @@ async def lifespan(app: FastAPI):
     )
     yield
     # Shutdown
+    await rate_limit.teardown_rate_limiter(redis_conn)
     if gauge_task is not None:
         gauge_task.cancel()
         try:
@@ -92,9 +88,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Rate limiter
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 
 
 # ── Global exception handlers — never leak internals ─────────────

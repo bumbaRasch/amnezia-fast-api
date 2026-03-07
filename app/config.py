@@ -78,10 +78,17 @@ class Settings(BaseSettings):
     def api_trusted_hosts(self) -> list[str]:
         return _csv_to_list(self.api_trusted_hosts_csv)
 
-    # --- Rate limiting ---
-    rate_limit_issue: str = "10/minute"
-    rate_limit_batch: str = "3/minute"
-    rate_limit_default: str = "60/minute"
+    # --- Rate limiting (Redis-backed via fastapi-limiter) ---
+    redis_url: str = "redis://localhost:6379/0"
+    rate_limit_issue_times: int = 10
+    rate_limit_issue_window: int = 60  # seconds
+    rate_limit_batch_times: int = 3
+    rate_limit_batch_window: int = 60  # seconds
+    rate_limit_default_times: int = 60
+    rate_limit_default_window: int = 60  # seconds
+
+    # --- Client limits ---
+    max_clients_per_user: int = 5  # max active clients per user_id (0 = unlimited)
 
     # --- Expiry checker ---
     expiry_check_interval: int = 300  # seconds between expiry checks (0 = disabled)
