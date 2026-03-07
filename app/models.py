@@ -78,59 +78,152 @@ class Server(Base):
 
     # ── Connection ────────────────────────────────────────────────
     ssh_host: Mapped[str] = mapped_column(String(256), nullable=False)
-    ssh_port: Mapped[int] = mapped_column(default=22, nullable=False)
-    ssh_user: Mapped[str] = mapped_column(String(64), default="root", nullable=False)
+    ssh_port: Mapped[int] = mapped_column(
+        default=22,
+        server_default="22",
+        nullable=False,
+    )
+    ssh_user: Mapped[str] = mapped_column(
+        String(64),
+        default="root",
+        server_default="root",
+        nullable=False,
+    )
     ssh_key_path: Mapped[str] = mapped_column(
-        String(512), default="/root/.ssh/id_ed25519", nullable=False
+        String(512),
+        default="/root/.ssh/id_ed25519",
+        server_default="/root/.ssh/id_ed25519",
+        nullable=False,
     )
     awg_container_name: Mapped[str] = mapped_column(
-        String(128), default="amnezia-awg2", nullable=False
+        String(128),
+        default="amnezia-awg2",
+        server_default="amnezia-awg2",
+        nullable=False,
     )
 
     # ── Network ───────────────────────────────────────────────────
     awg_endpoint: Mapped[str] = mapped_column(String(256), nullable=False)
     subnet: Mapped[str] = mapped_column(String(45), nullable=False)
     awg_interface: Mapped[str] = mapped_column(
-        String(32), default="awg0", nullable=False
+        String(32),
+        default="awg0",
+        server_default="awg0",
+        nullable=False,
     )
     awg_config_path: Mapped[str] = mapped_column(
-        String(512), default="/opt/amnezia/awg/awg0.conf", nullable=False
+        String(512),
+        default="/opt/amnezia/awg/awg0.conf",
+        server_default="/opt/amnezia/awg/awg0.conf",
+        nullable=False,
     )
     awg_clients_dir: Mapped[str] = mapped_column(
-        String(512), default="/opt/amnezia/awg/clients", nullable=False
+        String(512),
+        default="/opt/amnezia/awg/clients",
+        server_default="/opt/amnezia/awg/clients",
+        nullable=False,
     )
-    awg_dns: Mapped[str] = mapped_column(String(256), default="8.8.8.8", nullable=False)
-    awg_server_listen_port: Mapped[int] = mapped_column(default=443, nullable=False)
+    awg_dns: Mapped[str] = mapped_column(
+        String(256),
+        default="8.8.8.8",
+        server_default="8.8.8.8",
+        nullable=False,
+    )
+    awg_server_listen_port: Mapped[int] = mapped_column(
+        default=443,
+        server_default="443",
+        nullable=False,
+    )
 
     # ── Obfuscation: AWG 2.0 ─────────────────────────────────────
-    awg_jc: Mapped[int] = mapped_column(default=5, nullable=False)
-    awg_jmin: Mapped[int] = mapped_column(default=100, nullable=False)
-    awg_jmax: Mapped[int] = mapped_column(default=500, nullable=False)
-    awg_s1: Mapped[int] = mapped_column(default=50, nullable=False)
-    awg_s2: Mapped[int] = mapped_column(default=40, nullable=False)
-    awg_s3: Mapped[int] = mapped_column(default=30, nullable=False)
-    awg_s4: Mapped[int] = mapped_column(default=20, nullable=False)
-    awg_h1: Mapped[str] = mapped_column(String(64), default="956725763", nullable=False)
+    awg_jc: Mapped[int] = mapped_column(default=5, server_default="5", nullable=False)
+    awg_jmin: Mapped[int] = mapped_column(
+        default=100,
+        server_default="100",
+        nullable=False,
+    )
+    awg_jmax: Mapped[int] = mapped_column(
+        default=500,
+        server_default="500",
+        nullable=False,
+    )
+    awg_s1: Mapped[int] = mapped_column(default=50, server_default="50", nullable=False)
+    awg_s2: Mapped[int] = mapped_column(default=40, server_default="40", nullable=False)
+    awg_s3: Mapped[int] = mapped_column(default=30, server_default="30", nullable=False)
+    awg_s4: Mapped[int] = mapped_column(default=20, server_default="20", nullable=False)
+    awg_h1: Mapped[str] = mapped_column(
+        String(64),
+        default="956725763",
+        server_default="956725763",
+        nullable=False,
+    )
     awg_h2: Mapped[str] = mapped_column(
-        String(64), default="1815549167", nullable=False
+        String(64),
+        default="1815549167",
+        server_default="1815549167",
+        nullable=False,
     )
     awg_h3: Mapped[str] = mapped_column(
-        String(64), default="3739528785", nullable=False
+        String(64),
+        default="3739528785",
+        server_default="3739528785",
+        nullable=False,
     )
     awg_h4: Mapped[str] = mapped_column(
-        String(64), default="1269349381", nullable=False
+        String(64),
+        default="1269349381",
+        server_default="1269349381",
+        nullable=False,
     )
-    awg_i1: Mapped[str] = mapped_column(String(256), default="", nullable=False)
-    awg_i2: Mapped[str] = mapped_column(String(256), default="", nullable=False)
-    awg_i3: Mapped[str] = mapped_column(String(256), default="", nullable=False)
-    awg_i4: Mapped[str] = mapped_column(String(256), default="", nullable=False)
-    awg_i5: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    awg_i1: Mapped[str] = mapped_column(
+        String(256),
+        default="",
+        server_default="",
+        nullable=False,
+    )
+    awg_i2: Mapped[str] = mapped_column(
+        String(256),
+        default="",
+        server_default="",
+        nullable=False,
+    )
+    awg_i3: Mapped[str] = mapped_column(
+        String(256),
+        default="",
+        server_default="",
+        nullable=False,
+    )
+    awg_i4: Mapped[str] = mapped_column(
+        String(256),
+        default="",
+        server_default="",
+        nullable=False,
+    )
+    awg_i5: Mapped[str] = mapped_column(
+        String(256),
+        default="",
+        server_default="",
+        nullable=False,
+    )
 
     # ── Capacity / operational ────────────────────────────────────
-    capacity: Mapped[int] = mapped_column(default=253, nullable=False)
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, index=True)
+    capacity: Mapped[int] = mapped_column(
+        default=253,
+        server_default="253",
+        nullable=False,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        default=True,
+        server_default=text("true"),
+        nullable=False,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(
-        String(16), default=ServerStatus.active.value, nullable=False, index=True
+        String(16),
+        default=ServerStatus.active.value,
+        server_default="active",
+        nullable=False,
+        index=True,
     )
 
     # ── Cache ─────────────────────────────────────────────────────
