@@ -24,7 +24,142 @@ def test_build_client_config():
     assert "PSK123" in conf
     assert f"Jc = {settings.awg_jc}" in conf
     assert f"S1 = {settings.awg_s1}" in conf
+    assert f"S2 = {settings.awg_s2}" in conf
+    assert f"S3 = {settings.awg_s3}" in conf
+    assert f"S4 = {settings.awg_s4}" in conf
+    assert f"H1 = {settings.awg_h1}" in conf
+    assert f"H2 = {settings.awg_h2}" in conf
     assert "PersistentKeepalive = 25" in conf
+    # I-params should NOT appear when awg_i1 is empty (default)
+    assert "I1 =" not in conf
+
+
+def test_build_client_config_with_cps():
+    """When awg_i1 is set, I-params appear in the config. I2-I5 are optional."""
+    from app.wg import build_client_config
+
+    with patch("app.wg.settings") as mock_settings:
+        mock_settings.awg_dns = "8.8.8.8"
+        mock_settings.awg_jc = 5
+        mock_settings.awg_jmin = 100
+        mock_settings.awg_jmax = 500
+        mock_settings.awg_s1 = 50
+        mock_settings.awg_s2 = 40
+        mock_settings.awg_s3 = 30
+        mock_settings.awg_s4 = 20
+        mock_settings.awg_h1 = "956725763"
+        mock_settings.awg_h2 = "1815549167"
+        mock_settings.awg_h3 = "3739528785"
+        mock_settings.awg_h4 = "1269349381"
+        mock_settings.awg_endpoint = "vpn.example.com:443"
+        mock_settings.awg_i1 = "<b 0xc700000001><r 50><t><c>"
+        mock_settings.awg_i2 = "<r 30>"
+        mock_settings.awg_i3 = ""
+        mock_settings.awg_i4 = ""
+        mock_settings.awg_i5 = ""
+
+        conf = build_client_config(
+            private_key="PRIV",
+            address="10.8.1.5",
+            server_public_key="PUB",
+            preshared_key="PSK",
+        )
+    assert "I1 = <b 0xc700000001><r 50><t><c>" in conf
+    assert "I2 = <r 30>" in conf
+    assert "I3 =" not in conf
+    assert "I4 =" not in conf
+    assert "I5 =" not in conf
+    # Verify [Peer] still follows I-params
+    assert conf.index("I1 =") < conf.index("[Peer]")
+
+
+def test_build_client_config_h_ranges():
+    """H1-H4 can be string ranges (e.g., '100-999') — they pass through to config."""
+    from app.wg import build_client_config
+
+    with patch("app.wg.settings") as mock_settings:
+        mock_settings.awg_dns = "8.8.8.8"
+        mock_settings.awg_jc = 5
+        mock_settings.awg_jmin = 100
+        mock_settings.awg_jmax = 500
+        mock_settings.awg_s1 = 50
+        mock_settings.awg_s2 = 40
+        mock_settings.awg_s3 = 30
+        mock_settings.awg_s4 = 20
+        mock_settings.awg_h1 = "100000000-200000000"
+        mock_settings.awg_h2 = "300000000-400000000"
+        mock_settings.awg_h3 = "500000000-600000000"
+        mock_settings.awg_h4 = "700000000-800000000"
+        mock_settings.awg_endpoint = "vpn.example.com:443"
+        mock_settings.awg_i1 = ""
+
+        conf = build_client_config(
+            private_key="PRIV",
+            address="10.8.1.5",
+            server_public_key="PUB",
+            preshared_key="PSK",
+        )
+    assert "H1 = 100000000-200000000" in conf
+    assert "H2 = 300000000-400000000" in conf
+
+
+def _mock_awg_settings(mock):
+    """Helper: set all AWG settings on a mock object."""
+    mock.awg_dns = "8.8.8.8"
+    mock.awg_jc = 5
+    mock.awg_jmin = 100
+    mock.awg_jmax = 500
+    mock.awg_s1 = 50
+    mock.awg_s2 = 40
+    mock.awg_s3 = 30
+    mock.awg_s4 = 20
+    mock.awg_h1 = "956725763"
+    mock.awg_h2 = "1815549167"
+    mock.awg_h3 = "3739528785"
+    mock.awg_h4 = "1269349381"
+    mock.awg_endpoint = "vpn.example.com:443"
+
+
+def test_build_client_config_cps_i1_only():
+    """I1 alone without I2-I5 should produce only I1 line."""
+    from app.wg import build_client_config
+
+    with patch("app.wg.settings") as m:
+        _mock_awg_settings(m)
+        m.awg_i1 = "<b 0xc700000001><r 50><t><c>"
+        m.awg_i2 = ""
+        m.awg_i3 = ""
+        m.awg_i4 = ""
+        m.awg_i5 = ""
+        conf = build_client_config(
+            private_key="P", address="10.8.1.5",
+            server_public_key="S", preshared_key="K",
+        )
+    assert "I1 = <b 0xc700000001><r 50><t><c>" in conf
+    assert "I2 =" not in conf
+    assert "I3 =" not in conf
+    assert conf.index("I1 =") < conf.index("[Peer]")
+
+
+def test_build_client_config_cps_full_chain():
+    """All I1-I5 set should emit all five lines in order."""
+    from app.wg import build_client_config
+
+    with patch("app.wg.settings") as m:
+        _mock_awg_settings(m)
+        m.awg_i1 = "<b 0xc7AABB><r 50><t><c>"
+        m.awg_i2 = "<r 30>"
+        m.awg_i3 = "<r 20>"
+        m.awg_i4 = "<r 10>"
+        m.awg_i5 = "<r 5>"
+        conf = build_client_config(
+            private_key="P", address="10.8.1.5",
+            server_public_key="S", preshared_key="K",
+        )
+    for i in range(1, 6):
+        assert f"I{i} =" in conf
+    # All I-params must be before [Peer]
+    assert conf.index("I5 =") < conf.index("[Peer]")
 
 
 def test_get_used_ips_from_config():
@@ -231,7 +366,7 @@ AllowedIPs = 10.0.0.2/32
 
 
 def test_vpn_link_roundtrip_with_awg_obfuscation():
-    """Encode/decode a full AmneziaWG config with Jc/Jmin/Jmax/S1/S2/H1-H4."""
+    """Encode/decode a full AmneziaWG config with Jc/Jmin/Jmax/S1-S4/H1-H4."""
     from app.vpn_link import conf_to_vpn_link, vpn_link_to_conf
 
     full_config = (
@@ -244,6 +379,8 @@ def test_vpn_link_roundtrip_with_awg_obfuscation():
         "Jmax = 70\n"
         "S1 = 55\n"
         "S2 = 24\n"
+        "S3 = 30\n"
+        "S4 = 20\n"
         "H1 = 956725763\n"
         "H2 = 1815549167\n"
         "H3 = 3739528785\n"
@@ -264,3 +401,208 @@ def test_vpn_link_roundtrip_with_awg_obfuscation():
     assert "Jc = 4" in decoded
     assert "H1 = 956725763" in decoded
     assert "S2 = 24" in decoded
+    assert "S3 = 30" in decoded
+    assert "S4 = 20" in decoded
+
+
+# ── AWG config validators ────────────────────────────────────────
+
+
+def test_validator_s4_rejects_negative():
+    """S4 must be non-negative (u16 transport padding)."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_S4": "-1",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="awg_s4"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_s1_s2_collision():
+    """S1 + 56 == S2 must be rejected."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_S1": "10",
+        "AWG_S2": "66",  # 10 + 56 = 66
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="collision"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_h_rejects_invalid_format():
+    """H values must be 'N' or 'N-M' integer format."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_H1": "not-a-number",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="H value"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_h_accepts_range():
+    """H values in range format 'lo-hi' must pass validation."""
+    import os
+    from app.config import Settings
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_H1": "100-999",
+    }
+    with patch.dict(os.environ, env):
+        s = Settings()
+    assert s.awg_h1 == "100-999"
+
+
+def test_validator_i_rejects_newlines():
+    """I-param with newlines must be rejected (config injection)."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_I1": "legit\n[Peer]\nPublicKey = evil",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="injection"):
+            from app.config import Settings
+            Settings()
+
+
+# ── Jc / Jmin / Jmax validators (kernel UAPI limits) ────────────
+
+
+def test_validator_jc_rejects_zero():
+    """Jc must be >= 1."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_JC": "0",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="awg_jc"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_jc_rejects_over_128():
+    """Jc must be <= 128."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_JC": "129",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="awg_jc"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_jmin_rejects_over_1279():
+    """Jmin must be <= 1279."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_JMIN": "1280",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="awg_jmin"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_jmax_rejects_over_1280():
+    """Jmax must be <= 1280."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_JMAX": "1281",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="awg_jmax"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_jmax_must_exceed_jmin():
+    """Jmax must be > Jmin (cross-field model validator)."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_JMIN": "200",
+        "AWG_JMAX": "200",  # equal, not greater
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="awg_jmax.*must be.*awg_jmin"):
+            from app.config import Settings
+            Settings()
+
+
+# ── H validator: hex support + min=5 ─────────────────────────────
+
+
+def test_validator_h_rejects_value_below_5():
+    """H values 1-4 (original WG message types) must be rejected."""
+    import os
+    from pydantic import ValidationError
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_H1": "4",
+    }
+    with patch.dict(os.environ, env):
+        with pytest.raises(ValidationError, match="H value"):
+            from app.config import Settings
+            Settings()
+
+
+def test_validator_h_accepts_hex():
+    """H values in 0x hex format must pass validation."""
+    import os
+    from app.config import Settings
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_H1": "0x12345678",
+    }
+    with patch.dict(os.environ, env):
+        s = Settings()
+    assert s.awg_h1 == "0x12345678"
+
+
+def test_validator_h_accepts_value_5():
+    """Minimum H value (5) must be accepted."""
+    import os
+    from app.config import Settings
+
+    env = {
+        "API_BEARER_TOKEN": "test-token-that-is-definitely-longer-than-32-chars",
+        "AWG_H1": "5",
+    }
+    with patch.dict(os.environ, env):
+        s = Settings()
+    assert s.awg_h1 == "5"

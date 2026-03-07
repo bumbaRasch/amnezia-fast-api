@@ -123,7 +123,7 @@ def build_client_config(
     dns = dns or settings.awg_dns
     allowed_ips = allowed_ips or "0.0.0.0/0, ::/0"
 
-    return (
+    config = (
         f"[Interface]\n"
         f"PrivateKey = {private_key}\n"
         f"Address = {address}/32\n"
@@ -133,10 +133,25 @@ def build_client_config(
         f"Jmax = {settings.awg_jmax}\n"
         f"S1 = {settings.awg_s1}\n"
         f"S2 = {settings.awg_s2}\n"
+        f"S3 = {settings.awg_s3}\n"
+        f"S4 = {settings.awg_s4}\n"
         f"H1 = {settings.awg_h1}\n"
         f"H2 = {settings.awg_h2}\n"
         f"H3 = {settings.awg_h3}\n"
         f"H4 = {settings.awg_h4}\n"
+    )
+    # AWG 2.0 CPS: only include I-params if I1 is non-empty
+    if settings.awg_i1:
+        config += f"I1 = {settings.awg_i1}\n"
+        if settings.awg_i2:
+            config += f"I2 = {settings.awg_i2}\n"
+        if settings.awg_i3:
+            config += f"I3 = {settings.awg_i3}\n"
+        if settings.awg_i4:
+            config += f"I4 = {settings.awg_i4}\n"
+        if settings.awg_i5:
+            config += f"I5 = {settings.awg_i5}\n"
+    config += (
         f"\n"
         f"[Peer]\n"
         f"PublicKey = {server_public_key}\n"
@@ -145,6 +160,7 @@ def build_client_config(
         f"AllowedIPs = {allowed_ips}\n"
         f"PersistentKeepalive = 25\n"
     )
+    return config
 
 
 # ── Docker interaction (safe) ────────────────────────────────────

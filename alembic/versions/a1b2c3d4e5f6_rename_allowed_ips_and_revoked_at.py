@@ -1,11 +1,11 @@
-"""week3_column_renames
+"""rename_allowed_ips_and_revoked_at
 
 - CQ-3: rename clients.allowed_ips → wg_allowed_ips
 - CQ-5: rename clients.revoked_at → deactivated_at
 
 Revision ID: a1b2c3d4e5f6
 Revises: 4e86f2d32cfd
-Create Date: 2026-03-05
+Create Date: 2026-03-05 21:36:22
 
 """
 from typing import Sequence, Union

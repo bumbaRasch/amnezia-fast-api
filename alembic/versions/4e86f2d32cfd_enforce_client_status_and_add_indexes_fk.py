@@ -1,4 +1,4 @@
-"""week2_indexes_status_fk
+"""enforce_client_status_and_add_indexes_fk
 
 - DB-1+DB-2: composite index (status, expires_at) for expiry checker
 - DB-3: partial unique index on (name) WHERE status = 'active'
@@ -7,7 +7,7 @@
 
 Revision ID: 4e86f2d32cfd
 Revises: 0b540d1bae19
-Create Date: 2026-03-05
+Create Date: 2026-03-05 20:18:12
 
 """
 from typing import Sequence, Union

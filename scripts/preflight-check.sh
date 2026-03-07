@@ -104,13 +104,21 @@ AWG_CONF="/opt/amnezia/awg/awg0.conf"
 if [[ -f "$AWG_CONF" ]]; then
     pass "awg0.conf exists"
     
-    # Check obfuscation params
-    for PARAM in Jc Jmin Jmax S1 S2 H1 H2 H3 H4; do
+    # Check obfuscation params (S1-S4, Jc/Jmin/Jmax, H1-H4)
+    for PARAM in Jc Jmin Jmax S1 S2 S3 S4 H1 H2 H3 H4; do
         if grep -qiP "^${PARAM}\s*=" "$AWG_CONF"; then
             VAL=$(grep -iP "^${PARAM}\s*=" "$AWG_CONF" | head -1 | cut -d= -f2 | tr -d ' ')
             pass "$PARAM = $VAL"
         else
             warn "$PARAM not set in awg0.conf (AWG will treat as 0 = standard WireGuard!)"
+        fi
+    done
+    
+    # AWG 2.0 CPS params (I1-I5) — client-side only, but may be in server conf
+    for PARAM in I1 I2 I3 I4 I5; do
+        if grep -qiP "^${PARAM}\s*=" "$AWG_CONF"; then
+            VAL=$(grep -iP "^${PARAM}\s*=" "$AWG_CONF" | head -1 | cut -d= -f2 | tr -d ' ')
+            pass "$PARAM = $VAL (CPS active)"
         fi
     done
     
@@ -216,7 +224,7 @@ else
         echo ""
         echo "▸ AWG Params Sync (.env vs awg0.conf)"
         
-        for PARAM in JC JMIN JMAX S1 S2 H1 H2 H3 H4; do
+        for PARAM in JC JMIN JMAX S1 S2 S3 S4 H1 H2 H3 H4; do
             ENV_V=$(get_val "AWG_${PARAM}")
             PARAM_LOWER=$(echo "$PARAM" | tr '[:upper:]' '[:lower:]')
             CONF_V=$(grep -iP "^${PARAM_LOWER}\s*=" "$AWG_CONF" 2>/dev/null | head -1 | cut -d= -f2 | tr -d ' ')

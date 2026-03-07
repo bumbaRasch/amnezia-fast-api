@@ -1,4 +1,4 @@
-"""initial_schema
+"""create_clients_and_audit_log_tables
 
 Revision ID: 0b540d1bae19
 Revises: 

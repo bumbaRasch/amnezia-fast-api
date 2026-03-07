@@ -1,11 +1,11 @@
-"""td1_vpn_ip_partial_unique
+"""scope_vpn_ip_uniqueness_to_active
 
 Replace global unique constraint on clients.vpn_ip with a partial unique
 index scoped to active clients only, so revoked/expired IPs can be reused.
 
 Revision ID: b1c2d3e4f5g6
 Revises: a1b2c3d4e5f6
-Create Date: 2026-03-07
+Create Date: 2026-03-07 10:25:00
 
 """
 from typing import Sequence, Union
