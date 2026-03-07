@@ -31,17 +31,17 @@ _mock_patch(
     side_effect=lambda *a, **kw: fakeredis.FakeAsyncRedis(),
 ).start()
 
-from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from pathlib import Path  # noqa: E402
+from unittest.mock import AsyncMock, patch  # noqa: E402
 
-import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 
-from app.config import settings
-from app.database import Base, get_db
-from app.main import app
+from app.config import settings  # noqa: E402
+from app.database import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
 
 # ── In-memory SQLite for tests ────────────────────────────────────
 

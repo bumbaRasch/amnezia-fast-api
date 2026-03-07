@@ -21,10 +21,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import require_auth, AuthIP
+from app.auth import AuthIP
 from app.config import settings
 from app.crypto import generate_keypair, generate_psk
-from app.database import get_db, DB
+from app.database import DB
 from app.logging_config import get_logger
 from app.metrics import CLIENTS_ISSUED, CLIENTS_REVOKED
 from app.models import AuditLog, Client, ClientStatus
