@@ -15,7 +15,9 @@
 | **Конфиг сервера** | `/opt/amnezia/awg/awg0.conf` |
 | **Клиентские .conf** | `/opt/amnezia/awg/clients/` (удаляются при revoke/expire) |
 | **Reverse proxy** | Nginx/Caddy (опционально, для HTTPS API) |
-| **Alembic** | Миграции БД (4 версии: initial → indexes/FK → column renames → vpn_ip partial unique) |
+| **Alembic** | Миграции БД (6 версий: initial → indexes/FK → column renames → vpn_ip partial unique → servers table + FK → seed & backfill) |
+| **Server model** | `servers` таблица (30+ колонок: SSH, сеть, AWG 2.0 обфускация, capacity), `server_id` FK в `clients`/`audit_log` |
+| **Transport Layer** | `app/transports/` — Strategy pattern: `ServerTransport` Protocol → `DockerLocalTransport` (local) / `SSHDockerTransport` (remote via asyncssh) |
 | **CI/CD** | GitHub Actions: test + test-migrations + lint + docker (GHCR push) |
 | **Prometheus** | `/metrics` эндпоинт (Bearer auth), 12 кастомных метрик (4 counters + 8 gauges) + стандартные HTTP (`awg_api_` namespace) |
 | **wg-quick@wg0** | Отключён |
@@ -30,7 +32,7 @@
 7. `07_SCALE_AND_AUTOMATION_PLAN.md` — текущий статус автоматизации и plan
 8. `08_INCIDENT_PLAYBOOK.md` — инциденты и быстрые действия
 
-## Ключевые возможности API (v1)
+## Ключевые возможности API (v1.1)
 - Выдача клиентов (single + batch до 100) с генерацией X25519 ключей
 - QR-код (SVG) + vpn:// deep-link + .conf в каждом ответе
 - Ревокация с удалением peer + .conf файла
@@ -40,7 +42,10 @@
 - Bearer-token + IP allowlist + rate limiting + security headers
 - Prometheus `/metrics` (auth-protected, вкл./выкл. через `ENABLE_METRICS`)
 - Полный аудит лог всех операций
-- 82 теста (79 SQLite unit/integration + 3 Docker/PG migration), все зелёные
+- Multi-server модель: `Server` ORM + `server_id` FK в `clients`/`audit_log`
+- Transport Layer: `ServerTransport` Protocol → `DockerLocalTransport` / `SSHDockerTransport` (asyncssh)
+- `wg.py` transport-agnostic: функции принимают `transport` и `params` (backward compatible)
+- 97 тестов (94 SQLite unit/integration + 3 Docker/PG migration), все зелёные
 - CI/CD pipeline (GitHub Actions): lint, test, migration test, Docker build
 
 ## Цели этого playbook

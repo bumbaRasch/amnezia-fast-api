@@ -1,5 +1,8 @@
 # Day 1: Database Models & Alembic Migration — Multi-Server Refactoring
 
+> **Status: ✅ IMPLEMENTED** — Day 1 complete. All 97 tests pass.
+> Migration chain: ...initial → indexes → renames → partial_unique → servers_table → seed_backfill
+
 > **Goal**: Introduce a `servers` table, add `server_id` FK to `clients` and `audit_log`, and update the partial unique index on `vpn_ip` to be scoped per-server — all backward-compatible with the existing single-server deployment.
 
 ---

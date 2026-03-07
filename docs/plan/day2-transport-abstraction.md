@@ -1,5 +1,9 @@
 # Day 2: Transport Layer Abstraction (Strategy Pattern)
 
+> **Status: ✅ IMPLEMENTED** — Day 2 complete. All 97 tests pass. Transport layer fully operational.
+> New package: `app/transports/` (base.py, docker.py, ssh.py, factory.py)
+> New dependency: `asyncssh>=2.14.0,<3.0.0`
+
 > **Goal**: decouple `wg.py` from local Docker subprocess calls so the same
 > provisioning logic works against local containers **and** remote servers
 > reached over SSH — zero changes to routers, schemas, or tests.

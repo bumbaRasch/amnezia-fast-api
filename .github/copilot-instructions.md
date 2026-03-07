@@ -2,12 +2,14 @@
 
 ## Architecture
 
-REST API (FastAPI) for mass-provisioning AmneziaWG 2.0 VPN client configs. Interacts with an `amnezia-awg2` Docker container via `docker exec`.
+REST API (FastAPI) for mass-provisioning AmneziaWG 2.0 VPN client configs. Communicates with AWG servers via a **Transport Layer** (Strategy pattern): `DockerLocalTransport` for co-located containers, `SSHDockerTransport` for remote servers over asyncssh.
 
 **Zero Knowledge design**: private keys, PSKs, and config text are generated in memory, returned once on `POST /issue`, then discarded. **Never** stored in DB. GET endpoints return only metadata (`ClientReadResponse`). This is the core security invariant — do not break it. Two separate Pydantic response schemas enforce this: `ClientIssueResponse` (with secrets) vs `ClientReadResponse` (metadata only).
 
 ```
-FastAPI (:8000) → docker exec → amnezia-awg2 container (UDP :443)
+FastAPI (:8000) → Transport Layer → AWG server(s)
+         │          ├─ DockerLocalTransport (subprocess → local container)
+         │          └─ SSHDockerTransport   (asyncssh → remote container)
          ↓
    PostgreSQL (async via asyncpg)
          ↓
@@ -21,10 +23,11 @@ FastAPI (:8000) → docker exec → amnezia-awg2 container (UDP :443)
 | Module | What you need to know |
 |---|---|
 | `app/routers/clients.py` | Core CRUD. `_issue_one()` returns `None` on idempotent hit — caller must return `JSONResponse(200)`, not `HTTPException`. `_allocate_ip_from_db()` uses `pg_advisory_xact_lock` |
-| `app/wg.py` | Two Docker exec modes: `_docker_exec_safe(args)` (exec form, **preferred**) and `_docker_exec_shell(cmd)` (validated strings only). All inputs pass strict regexes before any shell call |
+| `app/wg.py` | Transport-aware provisioning functions. All public functions accept kw-only `transport: ServerTransport | None = None` and `params: ServerParams | None = None` (backward compat via None defaults). Two Docker exec modes: `_docker_exec_safe(args)` (exec form, **preferred**) and `_docker_exec_shell(cmd)` (validated strings only). All inputs pass strict regexes before any shell call |
+| `app/transports/` | Strategy pattern: `ServerTransport` Protocol → `DockerLocalTransport` (local) / `SSHDockerTransport` (remote via asyncssh). `ServerParams` frozen dataclass (25 fields, `from_settings()` / `from_orm()` classmethods). `get_transport()` caches by server id. Lifecycle: `close_all_transports()` in lifespan shutdown |
 | `app/auth.py` | Exports `AuthIP = Annotated[str, Depends(require_auth)]`. Token compared via `hmac.compare_digest` — never `==` |
 | `app/database.py` | Exports `DB = Annotated[AsyncSession, Depends(get_db)]`. Auto-detects SQLite vs PG. Session **never auto-commits** — caller must `await db.commit()` |
-| `app/models.py` | Status is `String(16)` + CHECK — **not** PG ENUM. Partial unique indexes on `name`/`vpn_ip` scoped to `status='active'` (allows reissue after revoke) |
+| `app/models.py` | Status is `String(16)` + CHECK — **not** PG ENUM. Partial unique indexes on `name`/`vpn_ip` scoped to `status='active'` (allows reissue after revoke). `Server` model with `ServerStatus` enum (active/maintenance/decommissioned), 30+ columns. `server_id` nullable FK on `Client` and `AuditLog` |
 | `app/schemas.py` | Two response schemas per entity: `ClientIssueResponse` (secrets) vs `ClientReadResponse` (metadata). Enforces zero-knowledge at schema level |
 | `app/config.py` | pydantic-settings with AWG 2.0 validators (see below). CSV fields stored as `str`, exposed as `list[str]` via `@computed_field` |
 | `app/metrics.py` | Business metrics: `vpn_` prefix. HTTP metrics: `awg_api_` namespace. **Import symbols from here, never `prometheus_client` directly** |
@@ -63,7 +66,7 @@ Cross-field model validators in `_check_awg_cross_params`: S1+56≠S2 (packet si
 ## Testing
 
 ```bash
-python -m pytest tests/ -v --tb=short    # 96 tests (non-Docker), ~4s
+python -m pytest tests/ -v --tb=short    # 97 tests (non-Docker), ~4s
 python -m pytest tests/test_alembic_migrations.py -m docker -v  # 3 Docker/PG tests
 ```
 
@@ -96,6 +99,7 @@ python -m pytest tests/test_alembic_migrations.py -m docker -v  # 3 Docker/PG te
 | `app/config.py` (new setting) | `.env`, `tests/conftest.py` (env override), `docker-compose.yml` |
 | `app/auth.py` | `tests/conftest.py` env vars (`API_BEARER_TOKEN`, `AUTH_IP_ALLOWLIST_CSV`) |
 | `app/metrics.py` (new counter) | Router or service where incremented, tests to verify |
+| `app/transports/` (new transport) | `app/wg.py` (import), `app/main.py` (shutdown), `tests/conftest.py` (mock factory if needed) |
 
 ## What NOT to do
 

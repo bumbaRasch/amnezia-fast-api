@@ -3,11 +3,11 @@
 ## Компоненты системы
 
 ```
-┌─────────────┐     ┌──────────────────────────────┐     ┌──────────────────┐
-│ Telegram Bot │────▶│  amnezia-api (FastAPI :8000)  │────▶│  amnezia-awg2    │
-│ (внешний)    │     │  Bearer + IP ACL + Rate Limit │     │  (Docker)        │
-└─────────────┘     │  Security Headers + Audit    │     │  UDP :443        │
-                    │  PostgreSQL (async asyncpg)  │     └──────────────────┘
+┌─────────────┐     ┌──────────────────────────────┐     ┌─────────────────────────┐
+│ Telegram Bot │────▶│  amnezia-api (FastAPI :8000)  │     │  Transport Layer (v1.1)  │
+│ (внешний)    │     │  Bearer + IP ACL + Rate Limit │────▶│  ┌─ DockerLocal (local)  │────▶ amnezia-awg2
+└─────────────┘     │  Security Headers + Audit    │     │  └─ SSHDocker  (remote) │────▶ remote AWG
+                    │  PostgreSQL (async asyncpg)  │     └─────────────────────────┘
                     │  Prometheus /metrics (auth)  │
   ┌───────────┐     │  Expiry checker (background) │
   │ Prometheus │────▶│  /metrics (Bearer auth)      │
@@ -71,8 +71,39 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Leaked .conf | Файл удаляется при revoke/expire |
 | Observability | Prometheus `/metrics` с Bearer-auth: 3 HTTP-метрики (`awg_api_` namespace) + 12 кастомных метрик (4 counters + 8 gauges, вкл. DB pool + staleness) |
 
+## Transport Layer (v1.1)
+
+Начиная с v1.1, взаимодействие с AWG-сервером абстрагировано через **Transport Layer** (Strategy pattern).
+
+### Архитектура
+
+```
+wg.py (transport-agnostic)
+  │
+  ▼
+ServerTransport (Protocol — structural subtyping)
+  ├── DockerLocalTransport   — subprocess → co-located Docker container
+  └── SSHDockerTransport     — asyncssh → remote Docker container
+```
+
+### Компоненты (`app/transports/`)
+
+| Файл | Назначение |
+|------|------------|
+| `base.py` | `ServerTransport` Protocol (7 async-методов: `exec_safe`, `exec_shell`, `read_file`, `write_file`, `append_file`, `file_exists`, `is_alive`) + `ServerParams` frozen dataclass (25 полей, classmethods `from_settings()` и `from_orm()`) |
+| `docker.py` | `DockerLocalTransport` — обёртка над subprocess для co-located Docker-контейнера. Host-first file I/O (ARCH-5 pattern) |
+| `ssh.py` | `SSHDockerTransport` — SSH-туннелированный Docker-транспорт для удалённых серверов (asyncssh, lazy connect, auto-reconnect, `asyncio.Lock`, `shlex.quote`) |
+| `factory.py` | `get_transport(server=None)` с кешированием по server id + `close_all_transports()` для graceful shutdown |
+| `__init__.py` | Реэкспорт всех символов |
+
+### Ключевые решения
+- **Backward compatible**: все публичные функции в `wg.py` получили kw-only аргументы `transport: ServerTransport | None = None` и `params: ServerParams | None = None` с дефолтами `None`. Существующие вызовы в роутерах **не изменились**.
+- **`ServerParams`** — frozen dataclass с 25 полями (SSH-подключение, сетевые настройки, AWG-обфускация). Конструируется из `Settings` (single-server) или из ORM `Server` модели (multi-server).
+- **Кеширование транспортов** в `factory.py` предотвращает переоткрытие SSH-соединений.
+- **`close_all_transports()`** вызывается в lifespan shutdown (`app/main.py`).
+
 ## Принципы надёжности (практика 2026)
-- Минимум зависимостей (17 Python packages).
+- Минимум зависимостей (18 Python packages).
 - Быстро ротировать endpoint/порт при деградации DPI.
 - Иметь 2-3 резервных порта/хоста в warm-standby.
 - Полный аудит лог (issue/revoke/expire) с IP записывающего.

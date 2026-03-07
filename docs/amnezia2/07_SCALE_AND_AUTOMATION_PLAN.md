@@ -2,7 +2,7 @@
 
 ## Что реализовано (v1.0.0)
 
-Provisioning API полностью готов и покрыт тестами (82/82):
+Provisioning API полностью готов и покрыт тестами (97/97):
 
 | Возможность | Статус |
 |-------------|--------|
@@ -26,13 +26,13 @@ Provisioning API полностью готов и покрыт тестами (8
 | Non-root контейнер + read-only FS | ✅ |
 | Pure Python X25519 (без wg бинарника) | ✅ |
 | **PostgreSQL** (async via asyncpg, connection pool) | ✅ |
-| **Alembic миграции** (4 версии, autogenerate) | ✅ |
+| **Alembic миграции** (6 версий, autogenerate) | ✅ |
 | **`pg_advisory_xact_lock`** для аллокации IP | ✅ |
 | **`SELECT … FOR UPDATE`** для revoke | ✅ |
 | **CI/CD pipeline** (GitHub Actions: test + migrations + lint + docker) | ✅ |
 | **Prometheus `/metrics`** (auth-protected, 12 кастомных метрик: 4 counters + 8 gauges, `awg_api_` HTTP namespace) | ✅ |
 | **Кастомные Prometheus gauges** (IP pool capacity, clients by status) | ✅ |
-| **82 теста** (79 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
+| **97 тестов** (94 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
 
 ## Текущий поток выдачи
 1. Бот валидирует пользователя/лимиты.
@@ -54,7 +54,17 @@ Provisioning API полностью готов и покрыт тестами (8
 - [ ] Webhook при issue/revoke (для внешних систем)
 
 ### Масштабирование
-- [ ] >100 пользователей: разнос API и AWG на разные серверы
+- [~] >100 пользователей: разнос API и AWG на разные серверы _(transport layer готов, осталось Day 3–5)_
 - [ ] Георезервность: несколько AWG-нод, load balancing
 - [ ] Billing/тарифы: отдельный слой поверх API
 - [ ] Health-check ноды по регионам для мониторинга доступности
+
+## Multi-Server Refactoring (в процессе)
+
+5-дневный план рефакторинга для поддержки нескольких AWG-серверов:
+
+- [x] **Day 1**: Server model + Alembic миграции (`servers` таблица, `server_id` FK, seed + backfill)
+- [x] **Day 2**: Transport layer abstraction (`app/transports/`: `ServerTransport` Protocol, `DockerLocalTransport`, `SSHDockerTransport`, factory + caching)
+- [ ] **Day 3**: Server selection + IP allocation (выбор сервера при issue, аллокация IP по серверу)
+- [ ] **Day 4**: Servers CRUD API (эндпоинты для управления серверами, схемы, метрики)
+- [ ] **Day 5**: Testing + production migration (интеграционные тесты, миграция прода)

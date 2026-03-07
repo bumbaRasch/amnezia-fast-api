@@ -58,6 +58,8 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
 | `DOCKER_GID` | `999` | Docker socket GID |
 | `FORWARDED_ALLOW_IPS` | `172.17.0.1` | Trusted proxy IP for X-Forwarded-For |
 
+> **Multi-server note**: The transport layer (v1.1) auto-detects local Docker vs SSH-tunnelled remote servers. For single-server deployments, no additional env vars are needed. Multi-server configuration is stored in the `servers` DB table (managed via API, coming in Day 4).
+
 ## 3. Architecture
 
 ```
