@@ -36,6 +36,7 @@ jobs:
           pytest tests/ -v --tb=short
           --ignore=tests/test_alembic_migrations.py
           --cov=app --cov-report=term-missing --cov-report=xml
+          --cov-fail-under=75
         env:
           PYTHONPATH: .
           API_BEARER_TOKEN: ci-token-that-is-definitely-longer-than-32-chars

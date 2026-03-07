@@ -18,6 +18,14 @@ from app.metrics import (
 
 
 @pytest.mark.asyncio
+async def test_ping_no_auth(client):
+    """Liveness probe /ping must respond 200 without any auth headers."""
+    resp = await client.get("/ping")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+@pytest.mark.asyncio
 async def test_list_clients_empty(client, auth_headers):
     resp = await client.get("/api/v1/clients", headers=auth_headers)
     assert resp.status_code == 200

@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ app/
 COPY alembic/ alembic/
 COPY alembic.ini .
+COPY scripts/ scripts/
 
 # Create non-root user
 RUN addgroup --system --gid 1001 appgroup && \
@@ -29,6 +30,9 @@ RUN addgroup --system --gid 1001 appgroup && \
 USER appuser
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ping')"]
 
 # WARNING: Do NOT add --workers >1 without configuring PROMETHEUS_MULTIPROC_DIR
 # and updating app/metrics.py to use CollectorRegistry + MultiProcessCollector.
