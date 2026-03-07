@@ -98,17 +98,17 @@ class Settings(BaseSettings):
     awg_config_path: str = "/opt/amnezia/awg/awg0.conf"
     awg_clients_dir: str = "/opt/amnezia/awg/clients"
     awg_interface: str = "awg0"
-    awg_endpoint: str = "wgde0.schenkencards.de:45173"
-    awg_dns: str = "1.1.1.1"
+    awg_endpoint: str = "vpn.example.com:443"
+    awg_dns: str = "8.8.8.8"
     awg_subnet: str = "10.8.1.0/24"
-    awg_server_listen_port: int = 45173
+    awg_server_listen_port: int = 443
 
     # AWG obfuscation params
-    awg_jc: int = 4
-    awg_jmin: int = 40
-    awg_jmax: int = 70
-    awg_s1: int = 55
-    awg_s2: int = 24
+    awg_jc: int = 5
+    awg_jmin: int = 100
+    awg_jmax: int = 500
+    awg_s1: int = 50
+    awg_s2: int = 40
     awg_h1: int = 956725763
     awg_h2: int = 1815549167
     awg_h3: int = 3739528785

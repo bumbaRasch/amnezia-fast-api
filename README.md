@@ -22,7 +22,7 @@ REST API на FastAPI для массовой выдачи клиентских 
 | **Аутентификация** | Bearer-token (SecretStr, hmac.compare_digest — timing-safe) |
 | **IP allowlist** | Настроен через `AUTH_IP_ALLOWLIST_CSV` |
 | **Rate limiting** | fastapi-limiter + Redis — distributed лимиты для issue/batch/default |
-| **CORS** | Отключён по умолчанию; включается через `API_CORS_ORIGINS` |
+| **CORS** | Отключён по умолчанию; включается через `API_CORS_ORIGINS_CSV` |
 | **Trusted Hosts** | `TrustedHostMiddleware` |
 | **Security headers** | X-Content-Type-Options, X-Frame-Options, HSTS, X-Request-ID |
 | **Защита от инъекций** | Strict regex на имена, shlex.quote, docker exec form (без shell) |
@@ -68,18 +68,29 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `AUTH_IP_ALLOWLIST_CSV` | IP-адреса через запятую | _(пусто = все)_ |
 | `API_HOST` | Хост привязки | `127.0.0.1` |
 | `API_PORT` | Порт API | `8000` |
-| `API_CORS_ORIGINS` | CORS origins через запятую | _(пусто = CORS off)_ |
-| `API_TRUSTED_HOSTS` | Trusted hosts через запятую | `*` |
+| `API_CORS_ORIGINS_CSV` | CORS origins через запятую | _(пусто = CORS off)_ |
+| `API_TRUSTED_HOSTS_CSV` | Trusted hosts через запятую | `*` |
 | `REDIS_URL` | URL Redis для rate limiting | `redis://localhost:6379/0` |
 | `RATE_LIMIT_ISSUE_TIMES` | Кол-во запросов issue за окно | `10` |
 | `RATE_LIMIT_ISSUE_WINDOW` | Окно лимита issue (сек) | `60` |
 | `RATE_LIMIT_BATCH_TIMES` | Кол-во запросов batch за окно | `3` |
 | `RATE_LIMIT_BATCH_WINDOW` | Окно лимита batch (сек) | `60` |
 | `AWG_CONTAINER_NAME` | Имя Docker-контейнера AWG | `amnezia-awg` |
-| `AWG_ENDPOINT` | Внешний адрес:порт AWG | `wgde0.schenkencards.de:45173` |
+| `AWG_ENDPOINT` | Внешний адрес:порт AWG | `vpn.example.com:443` |
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
-| `DATABASE_URL` | URL базы данных | `sqlite+aiosqlite:///./data/amnezia_api.db` |
+| `AWG_DNS` | DNS для клиентских конфигов | `8.8.8.8` |
+| `AWG_SERVER_LISTEN_PORT` | Порт AWG сервера | `443` |
+| `AWG_JC`–`AWG_H4` | Обфускация AWG 2.0 (см. .env.example) | _(уникальны на каждый сервер)_ |
+| `DATABASE_URL` | URL базы данных | `postgresql+asyncpg://…@localhost:5432/amnezia` |
+| `MAX_CLIENTS_PER_USER` | Макс. клиентов на user_id (0 = ∞) | `5` |
+| `ENABLE_METRICS` | Prometheus `/metrics` | `true` |
+| `EXPIRY_CHECK_INTERVAL` | Интервал expiry-проверки (сек, 0 = откл.) | `300` |
+| `RATE_LIMIT_DEFAULT_TIMES` | Общий лимит запросов за окно | `60` |
+| `RATE_LIMIT_DEFAULT_WINDOW` | Окно общего лимита (сек) | `60` |
+| `DB_POOL_SIZE` | Размер пула соединений | `5` |
+| `DB_MAX_OVERFLOW` | Доп. соединения под нагрузкой | `10` |
 | `DOCKER_GID` | GID docker сокета | `999` |
+| `FORWARDED_ALLOW_IPS` | IP прокси для X-Forwarded-For | `172.17.0.1` |
 | `LOG_LEVEL` | Уровень логирования | `INFO` |
 
 ## API Endpoints (v1)
