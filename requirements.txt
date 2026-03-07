@@ -14,6 +14,7 @@ redis==7.1.0
 fastapi-limiter==0.2.0
 structlog==25.5.0
 prometheus-fastapi-instrumentator==7.1.0
+asyncssh>=2.14.0,<3.0.0
 
 # test dependencies
 fakeredis==2.34.1

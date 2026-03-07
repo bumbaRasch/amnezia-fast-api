@@ -25,6 +25,7 @@ from app.database import engine
 from app.logging_config import get_logger, setup_logging
 from app.metrics import gauge_updater_loop
 from app.services.expiry import expiry_loop
+from app.transports.factory import close_all_transports
 
 # CQ-7: structured JSON logging
 setup_logging(settings.log_level)
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
             await expiry_task
         except asyncio.CancelledError:
             pass
+    await close_all_transports()
     await engine.dispose()
     logger.info("api stopped")
 
