@@ -64,6 +64,16 @@ API предоставляет эндпоинт `/metrics` (Prometheus expositio
 | `vpn_db_pool_overflow` | Gauge | Соединений сверх pool_size |
 | `vpn_db_pool_checkedin` | Gauge | Свободных соединений в пуле |
 
+#### Per-server metrics (multi-server)
+| Метрика | Тип | Labels | Описание |
+|---------|-----|--------|----------|
+| `vpn_server_active_peers` | Gauge | `server_id`, `server_name` | Активные peers на сервере |
+| `vpn_server_free_ips` | Gauge | `server_id`, `server_name` | Свободные IP-адреса |
+| `vpn_server_health_status` | Gauge | `server_id`, `server_name` | 1.0=ok, 0.5=degraded, 0.0=unreachable |
+| `vpn_server_capacity` | Gauge | `server_id`, `server_name` | Макс. ёмкость сервера |
+| `vpn_servers_created_total` | Counter | — | Всего зарегистрированных серверов |
+| `vpn_servers_decommissioned_total` | Counter | — | Всего деком. серверов |
+
 Фоновая задача `gauge_updater_loop(interval=30)` выполняет единственный `GROUP BY` запрос
 к PostgreSQL и обновляет все gauge-значения. Запускается автоматически при `enable_metrics=True`
 в lifespan `app/main.py`.

@@ -1,8 +1,8 @@
 # 07 Scale and Automation — Current Status
 
-## Что реализовано (v1.0.0)
+## Что реализовано (v2.0.0)
 
-Provisioning API полностью готов и покрыт тестами (97/97):
+Provisioning API полностью готов и покрыт тестами (184/184, покрытие ~80%):
 
 | Возможность | Статус |
 |-------------|--------|
@@ -27,19 +27,26 @@ Provisioning API полностью готов и покрыт тестами (9
 | Pure Python X25519 (без wg бинарника) | ✅ |
 | **PostgreSQL** (async via asyncpg, connection pool) | ✅ |
 | **Alembic миграции** (6 версий, autogenerate) | ✅ |
-| **`pg_advisory_xact_lock`** для аллокации IP | ✅ |
+| **`pg_advisory_xact_lock`** для аллокации IP (per-server) | ✅ |
 | **`SELECT … FOR UPDATE`** для revoke | ✅ |
 | **CI/CD pipeline** (GitHub Actions: test + migrations + lint + docker) | ✅ |
-| **Prometheus `/metrics`** (auth-protected, 12 кастомных метрик: 4 counters + 8 gauges, `awg_api_` HTTP namespace) | ✅ |
-| **Кастомные Prometheus gauges** (IP pool capacity, clients by status) | ✅ |
-| **97 тестов** (94 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
+| **Prometheus `/metrics`** (auth-protected, 18 кастомных метрик: 6 counters + 12 gauges, `awg_api_` HTTP namespace) | ✅ |
+| **Per-server Prometheus gauges** (active_peers, free_ips, health_status, capacity) | ✅ |
+| **184 теста** (181 SQLite unit/integration + 3 Docker/PG migration) | ✅ |
+| **Multi-server модель** (`Server` ORM, 30+ колонок, transport layer) | ✅ |
+| **Servers CRUD API** (POST/GET/PATCH/DELETE + sync + health-check) | ✅ |
+| **Transport Layer** (DockerLocalTransport + SSHDockerTransport, кэширование) | ✅ |
+| **Server selection** (explicit → sticky → least-loaded) | ✅ |
+| **Advisory locks per-server** (`pg_advisory_xact_lock(server_id)`) | ✅ |
 
 ## Текущий поток выдачи
 1. Бот валидирует пользователя/лимиты.
-2. Бот вызывает `POST /api/v1/clients/issue`.
-3. API генерирует peer + конфиг + QR + vpn:// link.
-4. Бот отправляет пользователю.
-5. Запись в БД + аудит лог.
+2. Бот вызывает `POST /api/v1/clients/issue` (опционально с `server_id`).
+3. API выбирает сервер (explicit → sticky → least-loaded).
+4. API генерирует peer + конфиг + QR + vpn:// link.
+5. Peer добавляется на выбранный сервер через Transport Layer.
+6. Бот отправляет пользователю.
+7. Запись в БД + аудит лог.
 
 ## Next Steps (план развития)
 
@@ -52,19 +59,21 @@ Provisioning API полностью готов и покрыт тестами (9
 - [x] Per-user client limits (`max_clients_per_user`)
 - [ ] Per-user rate limits / quotas
 - [ ] Webhook при issue/revoke (для внешних систем)
+- [ ] Client migration between servers (move active client to another server)
 
 ### Масштабирование
-- [~] >100 пользователей: разнос API и AWG на разные серверы _(transport layer готов, осталось Day 3–5)_
-- [ ] Георезервность: несколько AWG-нод, load balancing
+- [x] >100 пользователей: разнос API и AWG на разные серверы _(transport layer + multi-server — реализовано)_
+- [x] Per-server метрики и health-check _(реализовано: sync + health-check endpoints)_
+- [ ] Георезервность: автоматический failover при DPI-блокировке
 - [ ] Billing/тарифы: отдельный слой поверх API
 - [ ] Health-check ноды по регионам для мониторинга доступности
 
-## Multi-Server Refactoring (в процессе)
+## Multi-Server Refactoring — ✅ ЗАВЕРШЕНО
 
 5-дневный план рефакторинга для поддержки нескольких AWG-серверов:
 
 - [x] **Day 1**: Server model + Alembic миграции (`servers` таблица, `server_id` FK, seed + backfill)
 - [x] **Day 2**: Transport layer abstraction (`app/transports/`: `ServerTransport` Protocol, `DockerLocalTransport`, `SSHDockerTransport`, factory + caching)
-- [ ] **Day 3**: Server selection + IP allocation (выбор сервера при issue, аллокация IP по серверу)
-- [ ] **Day 4**: Servers CRUD API (эндпоинты для управления серверами, схемы, метрики)
-- [ ] **Day 5**: Testing + production migration (интеграционные тесты, миграция прода)
+- [x] **Day 3**: Server selection + IP allocation (выбор сервера при issue, аллокация IP per-server)
+- [x] **Day 4**: Servers CRUD API (7 эндпоинтов, схемы, per-server метрики, health-check)
+- [x] **Day 5**: Testing + production migration (184 теста, ~80% покрытие, seed_legacy_server.py)

@@ -466,9 +466,12 @@ cd /opt/amnezia-api
 ```
 /opt/amnezia-api/
 ├── app/              # FastAPI приложение
-├── alembic/          # Миграции БД
-├── tests/            # Тесты (97 шт.: 94 non-Docker + 3 Docker/PG)
-├── scripts/          # Утилиты (preflight-check.sh, generate-awg-params.py)
+│   ├── routers/      # clients, servers, health, audit
+│   ├── services/     # expiry background task
+│   └── transports/   # DockerLocalTransport, SSHDockerTransport
+├── alembic/          # Миграции БД (6 ревизий)
+├── tests/            # Тесты (184 шт.: 181 non-Docker + 3 Docker/PG)
+├── scripts/          # Утилиты (preflight-check.sh, generate-awg-params.py, seed_legacy_server.py)
 ├── docker-compose.yml
 ├── Dockerfile
 ├── .env.example
@@ -748,6 +751,8 @@ curl -s -H "Authorization: Bearer <ваш-токен>" \
 
 API экспортирует метрики на `/metrics`:
 
+#### Бизнес-метрики (клиенты)
+
 | Метрика | Тип | Описание |
 |---------|-----|----------|
 | `vpn_clients_issued_total` | Counter | Всего выданных клиентов |
@@ -759,6 +764,22 @@ API экспортирует метрики на `/metrics`:
 | `vpn_ip_pool_available` | Gauge | Свободные IP-адреса |
 | `vpn_ip_pool_total` | Gauge | Всего usable IP в подсети |
 | `vpn_gauge_refresh_last_success_timestamp_seconds` | Gauge | Время последнего обновления gauge |
+
+#### Per-server метрики (multi-server)
+
+| Метрика | Тип | Labels | Описание |
+|---------|-----|--------|----------|
+| `vpn_server_active_peers` | Gauge | `server_id`, `server_name` | Активные peers на сервере |
+| `vpn_server_free_ips` | Gauge | `server_id`, `server_name` | Свободные IP-адреса |
+| `vpn_server_health_status` | Gauge | `server_id`, `server_name` | 1.0=ok, 0.5=degraded, 0.0=unreachable |
+| `vpn_server_capacity` | Gauge | `server_id`, `server_name` | Макс. ёмкость сервера |
+| `vpn_servers_created_total` | Counter | — | Всего зарегистрированных серверов |
+| `vpn_servers_decommissioned_total` | Counter | — | Всего деком. серверов |
+
+#### Инфраструктурные метрики
+
+| Метрика | Тип | Описание |
+|---------|-----|----------|
 | `vpn_db_pool_checked_out` | Gauge | Используемых DB-соединений |
 | `vpn_db_pool_overflow` | Gauge | Соединений сверх pool_size |
 | `vpn_db_pool_checkedin` | Gauge | Свободных в пуле БД |
@@ -840,6 +861,70 @@ sudo systemctl restart docker
 - **[t.me/amnezia_vpn](https://t.me/amnezia_vpn)** — Telegram-канал Amnezia, оперативные отчёты о блокировках
 - **[ntc.party](https://ntc.party/c/community/amnezia/17)** — форум NTC, техническое обсуждение обхода DPI
 - **Health endpoint API** — мониторьте `active_peers`; резкое падение = DPI обнаружила сигнатуру
+
+---
+
+## 12.5 Multi-server: управление несколькими серверами
+
+API поддерживает работу с несколькими AWG серверами. Каждый сервер хранит свои параметры обфускации, SSH-доступ и сетевые настройки в таблице `servers`.
+
+### Архитектура
+
+```
+API (FastAPI)
+├── DockerLocalTransport → co-located AWG контейнер (ssh_host=localhost)
+└── SSHDockerTransport   → удалённые AWG серверы (asyncssh → docker exec)
+```
+
+### Регистрация сервера
+
+```bash
+curl -X POST http://localhost:8000/api/v1/servers \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "nl-amsterdam-01",
+    "ssh_host": "203.0.113.20",
+    "ssh_port": 22,
+    "ssh_user": "root",
+    "ssh_key_path": "/root/.ssh/id_ed25519",
+    "awg_container_name": "amnezia-awg2",
+    "awg_endpoint": "203.0.113.20:443",
+    "subnet": "10.8.2.0/24",
+    "awg_jc": 4, "awg_jmin": 50, "awg_jmax": 1000,
+    "awg_s1": 80, "awg_s2": 30, "awg_s3": 0, "awg_s4": 0,
+    "awg_h1": "1234567890", "awg_h2": "987654321",
+    "awg_h3": "111222333", "awg_h4": "444555666",
+    "capacity": 253
+  }'
+```
+
+### Выбор сервера при выдаче клиента
+
+1. **Явный** — `"server_id": 1` в теле запроса
+2. **Sticky** — если у `user_id` уже есть клиенты на сервере, новые идут туда же
+3. **Least-loaded** — автоматически на сервер с наименьшей загрузкой (active_clients/capacity)
+
+### Миграция с одного сервера
+
+При обновлении с single-server на multi-server Alembic миграция автоматически создаёт запись сервера из переменных `.env` и привязывает существующих клиентов. Также можно использовать скрипт:
+
+```bash
+python scripts/seed_legacy_server.py --name my-vpn-de    # из .env
+python scripts/seed_legacy_server.py --dry-run            # только показать SQL
+```
+
+### API эндпоинты серверов
+
+| Method | Path | Описание |
+|--------|------|----------|
+| `POST` | `/api/v1/servers` | Регистрация нового AWG сервера |
+| `GET` | `/api/v1/servers` | Список серверов (пагинация + фильтр `is_active`) |
+| `GET` | `/api/v1/servers/{id}` | Детали сервера (без `ssh_key_path`) |
+| `PATCH` | `/api/v1/servers/{id}` | Частичное обновление |
+| `DELETE` | `/api/v1/servers/{id}` | Soft-delete (только без активных клиентов) |
+| `POST` | `/api/v1/servers/{id}/sync` | Получить pubkey + подсчитать peers |
+| `POST` | `/api/v1/servers/{id}/health` | Health-check: SSH, Docker, AWG, IP пул |
 
 ---
 

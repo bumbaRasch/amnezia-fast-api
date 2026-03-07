@@ -3,9 +3,10 @@
 ## Prerequisites
 
 - Docker Engine ≥ 24 with Compose V2
-- Running `amnezia-awg2` container (UDP :443)
+- At least one running `amnezia-awg2` container (UDP :443) — local or remote
 - Domain/IP for the API endpoint
 - Secrets: strong `API_BEARER_TOKEN` (≥ 32 chars) and `PG_PASSWORD`
+- For remote AWG servers: SSH key access (ed25519 recommended)
 
 ## 1. Quick Start
 
@@ -58,7 +59,7 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
 | `DOCKER_GID` | `999` | Docker socket GID |
 | `FORWARDED_ALLOW_IPS` | `172.17.0.1` | Trusted proxy IP for X-Forwarded-For |
 
-> **Multi-server note**: The transport layer (v1.1) auto-detects local Docker vs SSH-tunnelled remote servers. For single-server deployments, no additional env vars are needed. Multi-server configuration is stored in the `servers` DB table (managed via API, coming in Day 4).
+> **Multi-server**: AWG 2.0 obfuscation parameters (`AWG_JC`–`AWG_H4`) in `.env` serve as **defaults** for backward compatibility. In multi-server mode, each server has its own parameters stored in the `servers` DB table, managed via the Servers API (`/api/v1/servers/`). The Transport Layer auto-detects local Docker vs SSH-tunnelled remote servers.
 
 ## 3. Architecture
 
@@ -67,21 +68,33 @@ curl -s http://localhost:8000/api/v1/health | python -m json.tool
     HTTPS ──────────▶  nginx/caddy │ (reverse proxy, TLS)
                     └──────┬───────┘
                            │ :8000
-                    ┌──────▼───────┐
-                    │  amnezia-api │ (FastAPI + uvicorn)
-                    └──┬──┬────┬───┘
-                       │  │    │ docker exec
-                ┌──────▼┐ │  ┌─▼───────────┐
-                │postgres│ │  │ amnezia-awg2│ (UDP :443)
-                └────────┘ │  └─────────────┘
-                     ┌─────▼──┐
-                     │ redis  │ (rate limiting)
-                     └────────┘
+                    ┌──────▼───────────────────────────┐
+                    │  amnezia-api (FastAPI + uvicorn)  │
+                    │                                   │
+                    │  Transport Layer (Strategy)       │
+                    │  ├─ DockerLocalTransport          │───▶ local amnezia-awg2 (UDP :443)
+                    │  └─ SSHDockerTransport (asyncssh) │───▶ remote AWG servers via SSH
+                    └──┬───────┬────────────────────────┘
+                       │       │
+                ┌──────▼┐ ┌────▼───┐
+                │postgres│ │ redis  │ (rate limiting)
+                └────────┘ └────────┘
 ```
+
+### Server selection algorithm
+
+1. **Explicit** — caller passes `server_id` in the request body
+2. **Sticky** — if `user_id` already has active clients on a server, new clients go there
+3. **Least-loaded** — pick the active server with lowest `active_clients / capacity` ratio
 
 ## 4. Database Migrations
 
 Migrations run automatically on container start (`alembic upgrade head` in CMD).
+
+Current migration chain (6 revisions):
+```
+initial → indexes/FK → column renames → vpn_ip partial unique → servers table + FK → seed & backfill
+```
 
 Manual execution:
 
@@ -94,6 +107,22 @@ docker compose exec amnezia-api alembic check
 
 # Rollback one step
 docker compose exec amnezia-api alembic downgrade -1
+```
+
+### Migrating from single-server to multi-server
+
+The migration `d2e3f4g5h6i7_seed_default_server_and_backfill` automatically:
+- Creates a default server from env vars
+- Associates all existing clients with it
+
+Alternatively, use the seed script manually:
+
+```bash
+# One-shot, idempotent — reads AWG params from .env
+python scripts/seed_legacy_server.py --name my-vpn-de
+
+# Dry run (print SQL, don't commit)
+python scripts/seed_legacy_server.py --dry-run
 ```
 
 ## 5. Zero-Downtime Deploy
@@ -168,4 +197,73 @@ Use this endpoint for uptime monitoring (UptimeRobot, etc).
 - [ ] Docker socket mounted read-only (`:ro`)
 - [ ] PostgreSQL container is `read_only: true`
 - [ ] `/docs` disabled (only enabled when `LOG_LEVEL=DEBUG`)
+
+## 10. Multi-Server Management
+
+### Register a remote server
+
+```bash
+curl -X POST http://localhost:8000/api/v1/servers \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "nl-amsterdam-01",
+    "ssh_host": "203.0.113.20",
+    "ssh_port": 22,
+    "ssh_user": "root",
+    "ssh_key_path": "/root/.ssh/id_ed25519",
+    "awg_container_name": "amnezia-awg2",
+    "awg_endpoint": "203.0.113.20:443",
+    "subnet": "10.8.2.0/24",
+    "awg_jc": 4, "awg_jmin": 50, "awg_jmax": 1000,
+    "awg_s1": 80, "awg_s2": 30, "awg_s3": 0, "awg_s4": 0,
+    "awg_h1": "1234567890", "awg_h2": "987654321",
+    "awg_h3": "111222333", "awg_h4": "444555666",
+    "capacity": 253
+  }'
+```
+
+### Sync & health check
+
+```bash
+# Fetch public key + count peers
+curl -X POST http://localhost:8000/api/v1/servers/1/sync \
+  -H "Authorization: Bearer $TOKEN"
+
+# Full health check (SSH + Docker + AWG container + IP pool)
+curl -X POST http://localhost:8000/api/v1/servers/1/health \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Decommission a server
+
+```bash
+# First revoke all active clients on the server
+# Then soft-delete (row stays in DB, is_active=false)
+curl -X DELETE http://localhost:8000/api/v1/servers/2 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Servers API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/servers` | Register a new AWG server |
+| `GET` | `/api/v1/servers` | List servers (paginated, filter by `is_active`) |
+| `GET` | `/api/v1/servers/{id}` | Get server details (no `ssh_key_path`) |
+| `PATCH` | `/api/v1/servers/{id}` | Partial update (can't change subnet with active clients) |
+| `DELETE` | `/api/v1/servers/{id}` | Soft-delete / decommission |
+| `POST` | `/api/v1/servers/{id}/sync` | Sync: fetch pubkey + count peers |
+| `POST` | `/api/v1/servers/{id}/health` | Health check: SSH, Docker, AWG, IP pool |
+
+### Per-server Prometheus metrics
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `vpn_server_active_peers` | Gauge | `server_id`, `server_name` | Active peers on server |
+| `vpn_server_free_ips` | Gauge | `server_id`, `server_name` | Free IP addresses |
+| `vpn_server_health_status` | Gauge | `server_id`, `server_name` | 1.0=ok, 0.5=degraded, 0.0=unreachable |
+| `vpn_server_capacity` | Gauge | `server_id`, `server_name` | Max client capacity |
+| `vpn_servers_created_total` | Counter | — | Total servers registered |
+| `vpn_servers_decommissioned_total` | Counter | — | Total servers decommissioned |
 - [ ] Private keys never stored in DB (zero-knowledge design)

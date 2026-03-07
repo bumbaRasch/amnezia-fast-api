@@ -73,3 +73,21 @@
 - `app/routers/clients.py`: добавлен `except IntegrityError` вокруг `db.flush()` в `_issue_one()` → 409 вместо 500 при race condition; тест `test_concurrent_issue_same_name` упрощён до строгого `[201, 409]`
 
 **Итог: 82/82 тестов зелёных** (79 SQLite + 3 Docker/PG)
+
+---
+
+## Post-review: Multi-Server Testing (Day 5)
+
+После завершения code review (Week 4) был выполнен 5-дневный multi-server рефакторинг.
+На Day 5 добавлено **102 новых теста**, доведя итого до **184 тестов** (181 SQLite + 3 Docker/PG), покрытие ~80%.
+
+### Новые тестовые файлы
+- `test_transports.py` — unit-тесты DockerLocalTransport, SSHDockerTransport, factory caching
+- `test_server_selection.py` — тесты стратегий выбора сервера (explicit, sticky, least-loaded)
+- `test_api_servers.py` — полное покрытие Servers CRUD API (create, list, get, update, delete, sync, health)
+
+### Обновлённые тестовые файлы
+- `test_api_clients.py` — issue/batch с `server_id`, server selection при выдаче
+- `test_expiry.py` — expiry для клиентов на конкретных серверах
+- `test_unit_wg.py` — `build_client_config` с custom `ServerParams`
+- `conftest.py` — `mock_wg` расширен транспортными моками, фикстура `default_server`

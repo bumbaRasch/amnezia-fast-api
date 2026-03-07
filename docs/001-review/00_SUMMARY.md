@@ -1,7 +1,8 @@
 # Code Review — Сводка
 
 > Дата: 2026-03-05  
-> Ревизия: Week 4 завершена — **33/33 задач ┅, 82/82 тестов зелёных** (79 non-Docker + 3 Docker/PG)  
+> Ревизия: Week 4 завершена — **33/33 задач ✅, 82/82 тестов зелёных** (79 non-Docker + 3 Docker/PG)  
+> Post-review: multi-server refactoring (Day 1–5) завершён — **184 теста, ~80% покрытие**  
 > Автор: senior Python review
 
 ## Прогресс исправлений

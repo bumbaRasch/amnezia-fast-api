@@ -7,13 +7,14 @@
 
 ### Поток выдачи
 1. Бот (или оператор) вызывает `POST /api/v1/clients/issue`.
-2. API генерирует X25519 keypair + PSK (в памяти, Pure Python).
-3. Выделяется свободный IP из пула (с `pg_advisory_xact_lock`, без гонок).
-4. Peer добавляется на сервер (через transport layer: `wg set` + запись в `awg0.conf`).
-5. `.conf` файл сохраняется в `clients/` (operational backup).
-6. В ответе: `config_text`, `vpn_link`, `qr_svg`, метаданные.
-7. **Секреты удаляются из памяти** — повторно получить нельзя.
-8. В БД записывается только non-secret metadata + audit log.
+2. **Выбор сервера**: явный `server_id` → sticky по `user_id` → least-loaded.
+3. API генерирует X25519 keypair + PSK (в памяти, Pure Python).
+4. Выделяется свободный IP из пула (с `pg_advisory_xact_lock(server_id)`, без гонок).
+5. Peer добавляется на сервер (через transport layer: `wg set` + запись в `awg0.conf`).
+6. `.conf` файл сохраняется в `clients/` (operational backup).
+7. В ответе: `config_text`, `vpn_link`, `qr_svg`, метаданные.
+8. **Секреты удаляются из памяти** — повторно получить нельзя.
+9. В БД записывается только non-secret metadata + audit log.
 
 ### Zero Knowledge
 - `private_key`, `preshared_key`, `config_text` **не хранятся в БД**.
@@ -27,6 +28,16 @@ curl -X POST http://localhost:8000/api/v1/clients/issue \
   -H "Content-Type: application/json" \
   -d '{"name": "user-alice", "user_id": "tg_123456"}'
 ```
+
+### Выдача на конкретный сервер
+```bash
+curl -X POST http://localhost:8000/api/v1/clients/issue \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "user-alice", "user_id": "tg_123456", "server_id": 2}'
+```
+
+> Без `server_id` API выберет сервер автоматически (sticky → least-loaded).
 
 Ответ (201):
 ```json

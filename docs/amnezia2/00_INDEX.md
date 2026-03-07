@@ -19,7 +19,7 @@
 | **Server model** | `servers` таблица (30+ колонок: SSH, сеть, AWG 2.0 обфускация, capacity), `server_id` FK в `clients`/`audit_log` |
 | **Transport Layer** | `app/transports/` — Strategy pattern: `ServerTransport` Protocol → `DockerLocalTransport` (local) / `SSHDockerTransport` (remote via asyncssh) |
 | **CI/CD** | GitHub Actions: test + test-migrations + lint + docker (GHCR push) |
-| **Prometheus** | `/metrics` эндпоинт (Bearer auth), 12 кастомных метрик (4 counters + 8 gauges) + стандартные HTTP (`awg_api_` namespace) |
+| **Prometheus** | `/metrics` эндпоинт (Bearer auth), 18 кастомных метрик (6 counters + 12 gauges) + стандартные HTTP (`awg_api_` namespace) |
 | **wg-quick@wg0** | Отключён |
 
 ## Карта документов
@@ -32,7 +32,7 @@
 7. `07_SCALE_AND_AUTOMATION_PLAN.md` — текущий статус автоматизации и plan
 8. `08_INCIDENT_PLAYBOOK.md` — инциденты и быстрые действия
 
-## Ключевые возможности API (v1.1)
+## Ключевые возможности API (v2.0)
 - Выдача клиентов (single + batch до 100) с генерацией X25519 ключей
 - QR-код (SVG) + vpn:// deep-link + .conf в каждом ответе
 - Ревокация с удалением peer + .conf файла
@@ -42,10 +42,13 @@
 - Bearer-token + IP allowlist + rate limiting + security headers
 - Prometheus `/metrics` (auth-protected, вкл./выкл. через `ENABLE_METRICS`)
 - Полный аудит лог всех операций
-- Multi-server модель: `Server` ORM + `server_id` FK в `clients`/`audit_log`
-- Transport Layer: `ServerTransport` Protocol → `DockerLocalTransport` / `SSHDockerTransport` (asyncssh)
+- **Multi-server модель**: `Server` ORM (30+ колонок) + `server_id` FK в `clients`/`audit_log`
+- **Servers CRUD API**: `/api/v1/servers/` — регистрация, обновление, decommission, sync, health-check
+- **Transport Layer**: `ServerTransport` Protocol → `DockerLocalTransport` / `SSHDockerTransport` (asyncssh)
+- **Выбор сервера**: явный `server_id` → sticky по `user_id` → least-loaded
 - `wg.py` transport-agnostic: функции принимают `transport` и `params` (backward compatible)
-- 97 тестов (94 SQLite unit/integration + 3 Docker/PG migration), все зелёные
+- Per-server Prometheus gauges (`vpn_server_active_peers`, `vpn_server_free_ips`, `vpn_server_health_status`, `vpn_server_capacity`)
+- 184 теста (181 SQLite unit/integration + 3 Docker/PG migration), все зелёные, покрытие ~80%
 - CI/CD pipeline (GitHub Actions): lint, test, migration test, Docker build
 
 ## Цели этого playbook

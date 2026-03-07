@@ -130,6 +130,8 @@ volumes:
 | `AWG_SERVER_LISTEN_PORT` | Listen port | `443` |
 
 ### AWG-обфускация
+
+> **Примечание**: в multi-server режиме параметры AWG хранятся per-server в таблице `servers`. Переменные `.env` используются как дефолты при создании сервера через `seed_legacy_server.py` и для backward compatibility.
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
 | `AWG_JC` | Junk packet count | `5` |
@@ -169,6 +171,8 @@ volumes:
 
 ## API Endpoints (v1)
 
+### Клиенты
+
 | Method | Path | Описание |
 |--------|------|----------|
 | `GET` | `/api/v1/health` | Health-check (контейнер + peers + free IPs) |
@@ -180,11 +184,23 @@ volumes:
 | `GET` | `/api/v1/audit` | Аудит лог (пагинация) |
 | `GET` | `/metrics` | Prometheus метрики (Bearer auth) |
 
+### Сервера (multi-server)
+
+| Method | Path | Описание |
+|--------|------|----------|
+| `POST` | `/api/v1/servers` | Регистрация нового AWG сервера |
+| `GET` | `/api/v1/servers` | Список серверов (пагинация + фильтр `is_active`) |
+| `GET` | `/api/v1/servers/{id}` | Детали сервера (без `ssh_key_path`) |
+| `PATCH` | `/api/v1/servers/{id}` | Частичное обновление |
+| `DELETE` | `/api/v1/servers/{id}` | Soft-delete (decommission) |
+| `POST` | `/api/v1/servers/{id}/sync` | Sync: pubkey + peers count |
+| `POST` | `/api/v1/servers/{id}/health` | Health-check: SSH, Docker, AWG, IP pool |
+
 ## Точки правды (source of truth)
 - Серверный конфиг: `/opt/amnezia/awg/awg0.conf`
 - БД метаданных: PostgreSQL (без секретов, но с реестром клиентов + аудит)
 - Клиентские .conf: `/opt/amnezia/awg/clients/` (удаляются при revoke/expire)
-- Схема БД: Alembic миграции (`alembic/versions/`) — 4 версии
+- Схема БД: Alembic миграции (`alembic/versions/`) — 6 версий (initial → indexes → renames → partial unique → servers table → seed & backfill)
 - Реальные peer-сессии: `awg show` внутри контейнера
 
 ```bash

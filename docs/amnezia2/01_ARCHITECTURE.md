@@ -69,7 +69,7 @@ API реализует принцип **«Issue-Once, Forget»** (OWASP CryptoSt
 | Container escape | Non-root user (UID 1001), read-only fs, `no-new-privileges`, tmpfs |
 | Expired clients | Background expiry checker (каждые `EXPIRY_CHECK_INTERVAL` сек) |
 | Leaked .conf | Файл удаляется при revoke/expire |
-| Observability | Prometheus `/metrics` с Bearer-auth: 3 HTTP-метрики (`awg_api_` namespace) + 12 кастомных метрик (4 counters + 8 gauges, вкл. DB pool + staleness) |
+| Observability | Prometheus `/metrics` с Bearer-auth: 2 HTTP-метрики (`awg_api_` namespace) + 18 кастомных метрик (6 counters + 12 gauges, вкл. per-server, DB pool + staleness) |
 
 ## Transport Layer (v1.1)
 

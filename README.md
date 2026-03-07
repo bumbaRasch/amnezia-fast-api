@@ -1,18 +1,29 @@
 # AmneziaWG Provisioning API
 
-REST API на FastAPI для массовой выдачи клиентских конфигураций AmneziaWG 2.0.
+REST API на FastAPI для массовой выдачи клиентских конфигураций AmneziaWG 2.0 с поддержкой нескольких серверов.
 
 ## Возможности
 
+### Клиенты
 - **Выдача клиентов** (`POST /api/v1/clients/issue`) — генерация ключей X25519, выделение IP, добавление peer на сервер
 - **Массовая выдача** (`POST /api/v1/clients/batch-issue`) — до 100 клиентов за один запрос
 - **Ревокация** (`POST /api/v1/clients/{id}/revoke`) — удаление peer, пометка как revoked
 - **Списки** (`GET /api/v1/clients`) — все клиенты с фильтрацией по статусу + пагинация
+
+### Multi-server
+- **Управление серверами** — CRUD API для AWG серверов (`/api/v1/servers/`)
+- **Transport Layer** — Strategy pattern: `DockerLocalTransport` (локальный) / `SSHDockerTransport` (удалённый через asyncssh)
+- **Выбор сервера** — явный `server_id` → sticky по `user_id` → least-loaded
+- **Sync** (`POST /api/v1/servers/{id}/sync`) — получение публичного ключа и подсчёт peers
+- **Health-check** (`POST /api/v1/servers/{id}/health`) — проверка SSH/Docker/AWG контейнера
+
+### Общее
 - **Здоровье** (`GET /api/v1/health`) — проверка контейнера, количество активных peers, свободных IP
 - **Аудит** (`GET /api/v1/audit`) — журнал всех операций с пагинацией
 - **QR-коды** — SVG QR при каждой выдаче
 - **vpn:// deep-links** — формат для AmneziaVPN клиентского приложения
 - **Идемпотентность** — повторный запрос с тем же `request_id` возвращает уведомление (секреты выдаются только один раз)
+- **Prometheus метрики** — HTTP + бизнес + per-server gauges
 - **API Versioning** — все эндпоинты на `/api/v1/`
 
 ## Безопасность
@@ -80,7 +91,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `AWG_SUBNET` | Подсеть для клиентов | `10.8.1.0/24` |
 | `AWG_DNS` | DNS для клиентских конфигов | `8.8.8.8` |
 | `AWG_SERVER_LISTEN_PORT` | Порт AWG сервера | `443` |
-| `AWG_JC`–`AWG_H4` | Обфускация AWG 2.0 (см. .env.example) | _(уникальны на каждый сервер)_ |
+| `AWG_JC`–`AWG_H4` | Обфускация AWG 2.0 — дефолты для новых серверов (см. .env.example). В multi-server перенесены в `servers` таблицу | _(уникальны на каждый сервер)_ |
 | `DATABASE_URL` | URL базы данных | `postgresql+asyncpg://…@localhost:5432/amnezia` |
 | `MAX_CLIENTS_PER_USER` | Макс. клиентов на user_id (0 = ∞) | `5` |
 | `ENABLE_METRICS` | Prometheus `/metrics` | `true` |
@@ -95,6 +106,8 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 ## API Endpoints (v1)
 
+### Клиенты
+
 | Method | Path | Описание |
 |--------|------|----------|
 | `GET` | `/api/v1/health` | Health-check |
@@ -105,6 +118,18 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `POST` | `/api/v1/clients/{id}/revoke` | Ревокация клиента |
 | `GET` | `/api/v1/audit` | Журнал аудита (с пагинацией) |
 | `GET` | `/metrics` | Prometheus-метрики (Bearer auth, `awg_api_` namespace) |
+
+### Серверы
+
+| Method | Path | Описание |
+|--------|------|----------|
+| `POST` | `/api/v1/servers` | Регистрация нового AWG сервера |
+| `GET` | `/api/v1/servers` | Список серверов (пагинация + фильтр `is_active`) |
+| `GET` | `/api/v1/servers/{id}` | Детали сервера (без `ssh_key_path`) |
+| `PATCH` | `/api/v1/servers/{id}` | Частичное обновление сервера |
+| `DELETE` | `/api/v1/servers/{id}` | Soft-delete (decommission) — только без активных клиентов |
+| `POST` | `/api/v1/servers/{id}/sync` | Синхронизация: получить pubkey + подсчитать peers |
+| `POST` | `/api/v1/servers/{id}/health` | Health-check: SSH, Docker, AWG контейнер, пул IP |
 
 ## Примеры запросов
 
@@ -155,38 +180,132 @@ curl "http://localhost:8000/api/v1/audit?page=1&page_size=100" \
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 
+### Регистрация сервера
+
+```bash
+curl -X POST http://localhost:8000/api/v1/servers \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "de-frankfurt-01",
+    "ssh_host": "203.0.113.10",
+    "ssh_port": 22,
+    "ssh_user": "root",
+    "ssh_key_path": "/root/.ssh/id_ed25519",
+    "awg_container_name": "amnezia-awg2",
+    "awg_endpoint": "203.0.113.10:443",
+    "subnet": "10.8.1.0/24",
+    "awg_jc": 4, "awg_jmin": 50, "awg_jmax": 1000,
+    "awg_s1": 41, "awg_s2": 126, "awg_s3": 0, "awg_s4": 0,
+    "awg_h1": "956725763", "awg_h2": "1560317847",
+    "awg_h3": "198097851", "awg_h4": "1018832681",
+    "capacity": 253
+  }'
+```
+
+### Синхронизация сервера
+
+```bash
+curl -X POST http://localhost:8000/api/v1/servers/1/sync \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+### Выдача клиента на конкретный сервер
+
+```bash
+curl -X POST http://localhost:8000/api/v1/clients/issue \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "user-alice", "user_id": "tg_123456", "server_id": 1}'
+```
+
 ## Архитектура
 
 ```
-┌─────────────┐     ┌──────────────────────────┐     ┌─────────────────┐
-│ Telegram Bot │────▶│  FastAPI (:API_PORT)       │────▶│  amnezia-awg2   │
-│ (внешний)    │     │  /api/v1/                  │     │  (Docker)       │
-└─────────────┘     │  Bearer + IP ACL + Rate    │     │  UDP :443       │
-                    │  Limiting + Sec Headers    │     └─────────────────┘
-                    │  PostgreSQL + Redis (RL)   │
-                    └──────────────────────────┘
-                           │
-                           ▼
-                    /opt/amnezia/awg/
-                    ├── awg0.conf
-                    └── clients/*.conf
+┌─────────────┐     ┌──────────────────────────┐     ┌─────────────────────────┐
+│ Telegram Bot │────▶│  FastAPI (:API_PORT)       │────▶│  AWG Server 1 (local)   │
+│ (внешний)    │     │  /api/v1/                  │     │  DockerLocalTransport   │
+└─────────────┘     │  Bearer + IP ACL + Rate    │     │  amnezia-awg2, UDP :443 │
+                    │  Limiting + Sec Headers    │     └─────────────────────────┘
+                    │                            │
+                    │  Transport Layer           │     ┌─────────────────────────┐
+                    │  ├─ DockerLocalTransport   │────▶│  AWG Server 2 (remote)  │
+                    │  └─ SSHDockerTransport     │     │  SSHDockerTransport     │
+                    │                            │     │  asyncssh → docker exec │
+                    │  PostgreSQL (metadata)     │     └─────────────────────────┘
+                    │  Redis (rate limiting)     │
+                    └──────────────────────────┘     ┌─────────────────────────┐
+                                                 ────▶│  AWG Server N (remote)  │
+                                                      │  SSHDockerTransport     │
+                                                      └─────────────────────────┘
 ```
 
 ### Ключевые решения
 
-1. **Pure Python X25519** — генерация ключей через `cryptography` без зависимости от `wg` бинарника
-2. **Docker exec (exec form)** — управление peers через `docker exec` без shell-интерпретации
-3. **PostgreSQL** — async БД для реестра клиентов и аудита (pg_advisory_xact_lock для IP)
-4. **Redis** — distributed rate limiting через fastapi-limiter + Lua scripts
-5. **Двойная персистенция** — peer добавляется И в runtime (`wg set`), И в конфиг-файл
-6. **vpn:// deep-links** — формат AmneziaVPN клиента (zlib + base64url)
-7. **Timing-safe auth** — hmac.compare_digest предотвращает timing attacks
+1. **Multi-server** — `Server` модель (30+ колонок), `server_id` FK в `clients`/`audit_log`, per-server AWG 2.0 параметры обфускации
+2. **Transport Layer (Strategy pattern)** — `ServerTransport` Protocol → `DockerLocalTransport` / `SSHDockerTransport` (asyncssh), кэширование по `server.id`
+3. **Выбор сервера** — явный `server_id` → sticky по `user_id` → least-loaded (по соотношению active_clients/capacity)
+4. **Advisory locks per-server** — `pg_advisory_xact_lock(server_id)` для параллельной аллокации IP на разных серверах
+5. **Pure Python X25519** — генерация ключей через `cryptography` без зависимости от `wg` бинарника
+6. **Docker exec (exec form)** — управление peers через `docker exec` без shell-интерпретации
+7. **PostgreSQL** — async БД для реестра клиентов, серверов и аудита
+8. **Redis** — distributed rate limiting через fastapi-limiter + Lua scripts
+9. **Двойная персистенция** — peer добавляется И в runtime (`wg set`), И в конфиг-файл
+10. **vpn:// deep-links** — формат AmneziaVPN клиента (zlib + base64url)
+11. **Timing-safe auth** — hmac.compare_digest предотвращает timing attacks
 
 ## Тесты
 
 ```bash
-pip install pytest pytest-asyncio httpx aiosqlite
-pytest tests/ -v
+pip install pytest pytest-asyncio httpx aiosqlite fakeredis
+python -m pytest tests/ -v --tb=short    # 184 теста (non-Docker), ~4s
+python -m pytest tests/test_alembic_migrations.py -m docker -v  # 3 Docker/PG теста
+```
+
+- In-memory SQLite + fakeredis — Docker/PG не нужен для основного набора тестов
+- Все Docker/filesystem вызовы мокаются в `conftest.py`
+- Покрытие: ~80%
+
+## Структура проекта
+
+```
+app/
+├── main.py              # FastAPI app, lifespan, middleware
+├── config.py            # pydantic-settings, AWG 2.0 валидаторы
+├── models.py            # ORM: Client, Server, AuditLog
+├── schemas.py           # Pydantic: Issue/Read responses, Server CRUD
+├── database.py          # async session, engine
+├── auth.py              # Bearer + IP allowlist
+├── wg.py                # Transport-aware provisioning functions
+├── crypto.py            # X25519 key generation
+├── metrics.py           # Prometheus counters/gauges
+├── rate_limit.py        # fastapi-limiter + Redis Lua scripts
+├── qr.py                # SVG QR generation
+├── vpn_link.py          # vpn:// deep-link encoder
+├── logging_config.py    # structlog JSON logging
+├── routers/
+│   ├── clients.py       # /api/v1/clients/* CRUD
+│   ├── servers.py       # /api/v1/servers/* CRUD + sync + health
+│   ├── health.py        # /api/v1/health
+│   └── audit.py         # /api/v1/audit
+├── services/
+│   └── expiry.py        # Background task: auto-expire clients
+└── transports/
+    ├── base.py           # ServerTransport Protocol + ServerParams
+    ├── docker.py         # DockerLocalTransport (subprocess)
+    ├── ssh.py            # SSHDockerTransport (asyncssh)
+    └── factory.py        # get_transport() — кэширование по server.id
+scripts/
+├── generate-awg-params.py   # Генерация AWG 2.0 параметров
+├── seed_legacy_server.py    # Миграция single→multi-server
+└── preflight-check.sh       # Pre-deploy валидация
+alembic/versions/
+├── 0b540d1bae19_create_clients_and_audit_log_tables.py
+├── 4e86f2d32cfd_enforce_client_status_and_add_indexes_fk.py
+├── a1b2c3d4e5f6_rename_allowed_ips_and_revoked_at.py
+├── b1c2d3e4f5g6_scope_vpn_ip_uniqueness_to_active.py
+├── c1d2e3f4g5h6_add_servers_table_and_server_id_fk.py
+└── d2e3f4g5h6i7_seed_default_server_and_backfill.py
 ```
 
 ## Интеграция с Telegram-ботом
