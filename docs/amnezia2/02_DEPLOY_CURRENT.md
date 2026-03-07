@@ -8,7 +8,7 @@ ssh xui-serv 'sudo ls -la /opt/amnezia/awg'
 ```
 
 Ожидаемо:
-- Есть `amnezia-awg2`, `amnezia-api`, `caddy`
+- Есть `amnezia-awg2`, `amnezia-api`
 - `wg-quick@wg0` = `inactive`, `disabled`
 - В `/opt/amnezia/awg` присутствуют `awg0.conf`, `clients/`, ключи
 
@@ -133,11 +133,13 @@ volumes:
 | Переменная | Описание | По умолчанию |
 |------------|----------|--------------|
 | `AWG_JC` | Junk packet count | `5` |
-| `AWG_JMIN` | Junk packet min size | `100` |
-| `AWG_JMAX` | Junk packet max size | `500` |
-| `AWG_S1` | Init packet junk size | `50` |
-| `AWG_S2` | Response packet junk size | `40` |
-| `AWG_H1`–`AWG_H4` | Header obfuscation hashes | _(см. .env.example)_ |
+| `AWG_JMIN` | Junk packet min size | `10` |
+| `AWG_JMAX` | Junk packet max size | `50` |
+| `AWG_S1` | Init message padding | `108` |
+| `AWG_S2` | Response message padding | `133` |
+| `AWG_S3` | Cookie message padding (AWG 2.0) | `59` |
+| `AWG_S4` | Transport message padding (AWG 2.0) | `12` |
+| `AWG_H1`–`AWG_H4` | Header obfuscation ranges (формат `"lo-hi"`) | _(см. .env.example)_ |
 
 ### API Server & Middleware
 | Переменная | Описание | По умолчанию |
@@ -183,10 +185,10 @@ volumes:
 - БД метаданных: PostgreSQL (без секретов, но с реестром клиентов + аудит)
 - Клиентские .conf: `/opt/amnezia/awg/clients/` (удаляются при revoke/expire)
 - Схема БД: Alembic миграции (`alembic/versions/`) — 4 версии
-- Реальные peer-сессии: `wg show` внутри контейнера
+- Реальные peer-сессии: `awg show` внутри контейнера
 
 ```bash
-ssh xui-serv 'sudo docker exec amnezia-awg2 wg show'
+ssh xui-serv 'sudo docker exec amnezia-awg2 awg show'
 ```
 
 ## Базовые команды управления

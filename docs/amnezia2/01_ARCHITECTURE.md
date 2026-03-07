@@ -25,13 +25,13 @@
 | `amnezia-awg2` | WireGuard data-plane (обфусцированный AWG 2.0) | UDP `443` |
 | `amnezia-api` | Provisioning control-plane (FastAPI + PostgreSQL + Redis) | TCP `8000` |
 | `amnezia-redis` | Rate limiting backend (Lua scripts, sorted sets) | TCP `6379` |
-| Caddy | HTTPS reverse proxy (не участвует в AWG) | TCP `443` |
+| Reverse proxy | HTTPS reverse proxy (Nginx/Caddy, опционально) | TCP `443` |
 
 ## Сетевая модель
 - Клиент → UDP `443` → `amnezia-awg2` → маршрутизация/маскарадинг.
 - Клиенту выдается уникальный ключ X25519 + уникальный `Address` из пула.
 - Full-tunnel или split-tunnel задается в `AllowedIPs` клиента.
-- AWG-обфускация: Jc/Jmin/Jmax/S1/S2/H1-H4 параметры в каждом клиентском конфиге.
+- AWG-обфускация: Jc/Jmin/Jmax/S1-S4/H1-H4 параметры в каждом клиентском конфиге.
 
 ## Zero Knowledge модель
 

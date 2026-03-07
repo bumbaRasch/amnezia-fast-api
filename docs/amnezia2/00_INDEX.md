@@ -3,7 +3,7 @@
 Дата актуализации: 2026-03-05
 Сервер: `xui-serv` (`87.106.173.202`)
 Домен: `wgde0.schenkencards.de`
-Режим: AmneziaWG 2.0 + Provisioning API + существующий Caddy
+Режим: AmneziaWG 2.0 + Provisioning API
 
 ## Что сейчас развернуто
 
@@ -14,7 +14,7 @@
 | **БД** | PostgreSQL 17 (async via asyncpg) — только метаданные, без секретов |
 | **Конфиг сервера** | `/opt/amnezia/awg/awg0.conf` |
 | **Клиентские .conf** | `/opt/amnezia/awg/clients/` (удаляются при revoke/expire) |
-| **Caddy** | HTTPS reverse proxy (не участвует в UDP-пути AWG) |
+| **Reverse proxy** | Nginx/Caddy (опционально, для HTTPS API) |
 | **Alembic** | Миграции БД (4 версии: initial → indexes/FK → column renames → vpn_ip partial unique) |
 | **CI/CD** | GitHub Actions: test + test-migrations + lint + docker (GHCR push) |
 | **Prometheus** | `/metrics` эндпоинт (Bearer auth), 12 кастомных метрик (4 counters + 8 gauges) + стандартные HTTP (`awg_api_` namespace) |

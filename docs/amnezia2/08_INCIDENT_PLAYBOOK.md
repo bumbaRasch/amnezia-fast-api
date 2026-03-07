@@ -69,7 +69,7 @@
 ## Быстрые команды
 ```bash
 # Диагностика
-ssh xui-serv 'sudo docker exec amnezia-awg2 wg show'
+ssh xui-serv 'sudo docker exec amnezia-awg2 awg show'
 ssh xui-serv 'sudo docker logs --since=15m amnezia-awg2 | tail -n 200'
 ssh xui-serv 'sudo ss -lunp | rg 443'
 ssh xui-serv 'sudo ufw status numbered'

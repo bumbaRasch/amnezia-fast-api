@@ -72,4 +72,4 @@ ssh xui-serv 'cd /path/to/amnezia-fast-api && \
    cat /root/amnezia_pg_backup_YYYY-MM-DD.sql | \
      docker compose exec -T postgres psql -U $PG_USER $PG_DB
    ```
-7. Проверить `wg show` + API health + handshake тестовым клиентом.
+7. Проверить `awg show` + API health + handshake тестовым клиентом.

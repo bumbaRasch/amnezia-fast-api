@@ -127,14 +127,49 @@ sudo sysctl -p /etc/sysctl.d/99-vpn.conf
 
 ## 3. Установка AmneziaWG 2.0
 
-### Вариант A: Docker-контейнер (рекомендуется)
+### Вариант A: Через приложение AmneziaVPN (рекомендуется)
+
+Самый простой способ — использовать клиентское приложение AmneziaVPN для
+первоначальной установки контейнера на сервер:
+
+1. **Установите AmneziaVPN** на свой компьютер ([amnezia.org](https://amnezia.org))
+2. **Подключитесь к серверу** через приложение: Settings → Servers → Add Server →
+   введите IP, root-пароль или SSH-ключ
+3. **Выберите протокол AmneziaWG** (именно AWG, не WireGuard)
+4. Приложение:
+   - Собирает Docker-образ `amnezia-awg2:latest` из `amneziavpn/amneziawg-go`
+   - Генерирует серверные ключи и параметры обфускации (H1–H4 ranges, S1–S4,
+     Jc/Jmin/Jmax, I1 CPS)
+   - Создаёт и запускает Docker-контейнер `amnezia-awg2`
+   - Создаёт первый клиентский конфиг
+
+> **ВАЖНО**: Приложение создаёт контейнер на **случайном UDP-порту** (например,
+> 36108) и **без bind mount** для `/opt/amnezia/awg`. Оба этих момента нужно
+> исправить для работы с Provisioning API — см. шаг 3.1.
+
+### 3.1 Рекомфигурация: порт 443 + bind mount
+
+После установки через приложение нужно:
+
+1. **Сменить порт на 443/UDP** (маскировка под QUIC)
+2. **Добавить bind mount** `/opt/amnezia/awg` для доступа API через `docker exec`
 
 ```bash
-# Создать директорию для конфигов
+# 1. Скопировать конфиг из контейнера на хост
 sudo mkdir -p /opt/amnezia/awg/clients
-sudo chown -R $USER:$USER /opt/amnezia
+docker cp amnezia-awg2:/opt/amnezia/awg/awg0.conf /opt/amnezia/awg/awg0.conf
 
-# Запустить контейнер AmneziaWG
+# Скопировать ключи (если есть)
+docker cp amnezia-awg2:/opt/amnezia/awg/server_private.key /opt/amnezia/awg/ 2>/dev/null || true
+docker cp amnezia-awg2:/opt/amnezia/awg/wireguard_server_public_key.key /opt/amnezia/awg/ 2>/dev/null || true
+
+# 2. Сменить ListenPort в конфиге
+sed -i 's/^ListenPort = .*/ListenPort = 443/' /opt/amnezia/awg/awg0.conf
+
+# 3. Удалить старый контейнер
+docker stop amnezia-awg2 && docker rm amnezia-awg2
+
+# 4. Создать новый с правильными параметрами
 docker run -d \
   --name amnezia-awg2 \
   --cap-add NET_ADMIN \
@@ -144,14 +179,57 @@ docker run -d \
   -v /opt/amnezia/awg:/opt/amnezia/awg \
   -v /lib/modules:/lib/modules:ro \
   --restart unless-stopped \
-  amneziavpn/amnezia-wg
+  amnezia-awg2:latest
+
+# 5. Поднять интерфейс AWG
+docker exec amnezia-awg2 awg-quick up /opt/amnezia/awg/awg0.conf
+
+# 6. Проверить
+docker exec amnezia-awg2 awg show awg0
+docker exec amnezia-awg2 ip address show awg0
+```
+
+> **Образ**: используйте `amnezia-awg2:latest` (собранный приложением, ~40 МБ,
+> содержит `dumb-init` + `start.sh`), а **не** базовый
+> `amneziavpn/amneziawg-go:latest` (~31 МБ) — он не имеет правильного entrypoint.
+>
+> **Bind mount**: `-v /opt/amnezia/awg:/opt/amnezia/awg` обязателен — без него API
+> не сможет читать/писать конфиги через `docker exec`.
+>
+> **Если позже измените настройки через приложение**: оно пересоздаст контейнер
+> **без bind mount**. Придётся повторить шаги 1–6.
+
+### Вариант B: Ручная установка Docker-контейнера
+
+Если не хотите использовать приложение AmneziaVPN:
+
+```bash
+# Скачать образ
+docker pull amneziavpn/amneziawg-go:latest
+
+# Создать директорию для конфигов
+sudo mkdir -p /opt/amnezia/awg/clients
+
+# Запустить контейнер
+docker run -d \
+  --name amnezia-awg2 \
+  --cap-add NET_ADMIN \
+  --cap-add SYS_MODULE \
+  --sysctl net.ipv4.ip_forward=1 \
+  -p 443:443/udp \
+  -v /opt/amnezia/awg:/opt/amnezia/awg \
+  -v /lib/modules:/lib/modules:ro \
+  --restart unless-stopped \
+  amneziavpn/amneziawg-go:latest
 
 # Проверить
 docker ps | grep amnezia-awg2
-docker logs amnezia-awg2
 ```
 
-### Вариант B: Kernel module (максимальная производительность)
+При ручной установке вам нужно самостоятельно сгенерировать ключи и конфигурацию
+(см. шаг 4).
+
+### Вариант C: Kernel module (максимальная производительность)
 
 ```bash
 # Ubuntu 22.04+
@@ -165,12 +243,15 @@ modprobe amneziawg
 awg --version
 ```
 
-> Для API-провижининга рекомендуется **вариант A** (Docker), т.к. API 
+> Для API-провижининга рекомендуется **вариант A или B** (Docker), т.к. API 
 > взаимодействует с AWG через `docker exec`.
 
 ---
 
 ## 4. Конфигурация AWG сервера
+
+> **Если установили через AmneziaVPN (вариант A)**: приложение уже сгенерировало
+> ключи и конфигурацию — переходите к шагу 4.3.
 
 ### 4.1 Генерация серверных ключей
 
@@ -179,7 +260,8 @@ awg --version
 docker exec amnezia-awg2 sh -c 'awg genkey > /opt/amnezia/awg/server_private.key'
 
 # Получить публичный ключ
-docker exec amnezia-awg2 sh -c 'cat /opt/amnezia/awg/server_private.key | awg pubkey > /opt/amnezia/awg/wireguard_server_public_key.key'
+docker exec amnezia-awg2 sh -c \
+  'cat /opt/amnezia/awg/server_private.key | awg pubkey > /opt/amnezia/awg/wireguard_server_public_key.key'
 
 # Прочитать публичный ключ (понадобится позже)
 cat /opt/amnezia/awg/wireguard_server_public_key.key
@@ -187,38 +269,57 @@ cat /opt/amnezia/awg/wireguard_server_public_key.key
 
 ### 4.2 Создание конфигурации сервера
 
+Используйте `scripts/generate-awg-params.py` для генерации уникальных параметров:
+
 ```bash
-# Подставьте свой приватный ключ:
+# На локальной машине (где клонирован репозиторий):
+python3 scripts/generate-awg-params.py --format=conf --cps
+```
+
+Затем подставьте параметры в конфиг:
+
+```bash
 SERVER_PRIVKEY=$(cat /opt/amnezia/awg/server_private.key)
 
 cat > /opt/amnezia/awg/awg0.conf << EOF
 [Interface]
 PrivateKey = ${SERVER_PRIVKEY}
-Address = 10.8.1.1/24
+Address = 10.8.1.0/24
 ListenPort = 443
-MTU = 1280
 
 # NAT для клиентского трафика
 PostUp = iptables -A FORWARD -i awg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
 PostDown = iptables -D FORWARD -i awg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE
 
 # === AWG 2.0 Обфускация (УНИКАЛЬНЫЕ значения!) ===
+# Генерируйте через: python3 scripts/generate-awg-params.py --format=conf --cps
 Jc = 5
-Jmin = 100
-Jmax = 500
-S1 = 50
-S2 = 40
-S3 = 30
-S4 = 20
-H1 = 956725763
-H2 = 1815549167
-H3 = 3739528785
-H4 = 1269349381
+Jmin = 10
+Jmax = 50
+S1 = 108
+S2 = 133
+S3 = 59
+S4 = 12
+H1 = 1269054716-1906550250
+H2 = 1936460770-2146743909
+H3 = 2147175849-2147188334
+H4 = 2147196766-2147410679
+# I1–I5: CPS мимикрия — клиентская сторона, на сервере НЕ включать
+# I1 = <b 0x084481800001000300000000...>
+# I2 =
+# I3 =
+# I4 =
+# I5 =
 EOF
 ```
 
-> **ВАЖНО**: Замените `eth0` на реальное имя сетевого интерфейса вашего сервера
-> (`ip route | grep default` покажет его).
+> **ВАЖНО**: 
+> - Замените `eth0` на реальное имя сетевого интерфейса (`ip route | grep default`)
+> - H1–H4 должны быть **диапазонами** (AWG 2.0) для максимальной защиты от DPI
+> - S3, S4 — новые параметры AWG 2.0 (cookie и transport padding)
+> - I1–I5 — CPS (Custom Protocol Signature) — **только на клиенте**, на сервере
+>   оставляйте закомментированными или пустыми
+> - `Address = 10.8.1.0/24` — серверу назначается `.0`, первый peer получает `.1`
 
 ### 4.3 Запуск интерфейса AWG
 
@@ -254,60 +355,87 @@ docker exec amnezia-awg2 ip address show awg0
 
 ```ini
 # ГЕНЕРИРУЙТЕ УНИКАЛЬНЫЕ для каждого сервера!
+# Формат: "lo-hi" (AWG 2.0) — случайное значение из диапазона на каждый пакет
 # Диапазоны НЕ ДОЛЖНЫ пересекаться!
-H1 = 956725763   # Handshake Initiation
-H2 = 1815549167  # Handshake Response
-H3 = 3739528785  # Cookie Reply
-H4 = 1269349381  # Transport Data
+H1 = 1269054716-1906550250    # Handshake Initiation
+H2 = 1936460770-2146743909    # Handshake Response
+H3 = 2147175849-2147188334    # Cookie Reply
+H4 = 2147196766-2147410679    # Transport Data
 ```
 
-Для генерации рандомных H-значений:
+> **AWG 2.0 vs 1.x**: В AWG 1.x каждый H — фиксированное число (одно значение).
+> В AWG 2.0 H может быть диапазоном `"lo-hi"`, из которого AWG выбирает случайное
+> значение для каждого пакета. Диапазоны значительно надёжнее — DPI не может
+> составить фиксированную сигнатуру.
+
+Для генерации:
 ```bash
+python3 scripts/generate-awg-params.py --format=conf
+# или вручную:
 python3 -c "
 import secrets
-vals = sorted(secrets.randbelow(4294967295) for _ in range(4))
-for i, v in enumerate(vals, 1):
-    print(f'H{i} = {v}')
+for i in range(1, 5):
+    lo = secrets.randbelow(4_000_000_000) + 5
+    hi = min(lo + secrets.randbelow(500_000_000) + 100_000_000, 4_294_967_295)
+    print(f'H{i} = {lo}-{hi}')
 "
 ```
 
 #### S1–S4: Рандомизация размеров пакетов
 
 ```ini
-S1 = 50   # Padding Init (148 + random(0..50))
-S2 = 40   # Padding Response (92 + random(0..40))
-S3 = 30   # Padding Cookie (64 + random(0..30))
-S4 = 20   # Padding Transport (payload + random(0..20))
+S1 = 108  # Padding Init message (0–1132)
+S2 = 133  # Padding Response message (0–1188)
+S3 = 59   # Padding Cookie message (AWG 2.0)
+S4 = 12   # Padding Transport message (AWG 2.0, каждый пакет данных!)
 ```
 
 **Правила:**
-- S1, S2, S3: диапазон 0–64
-- S4: диапазон 0–32 (влияет на каждый пакет данных)
+- S1: диапазон 0–1132
+- S2: диапазон 0–1188
 - **Ограничение: `S1 + 56 ≠ S2`** — иначе Init и Response могут совпасть по размеру
+- S3, S4: новые в AWG 2.0 (cookie и transport padding)
+- S4 влияет на **каждый** пакет данных — большие значения увеличивают overhead
 
 #### Jc, Jmin, Jmax: Шумовые пакеты
 
 ```ini
-Jc = 5      # Кол-во шумовых пакетов (4–12)
-Jmin = 100  # Минимальный размер (байт)
-Jmax = 500  # Максимальный размер (байт)
+Jc = 5      # Кол-во шумовых пакетов (1–128)
+Jmin = 10   # Минимальный размер (0–1279 байт)
+Jmax = 50   # Максимальный размер (1–1280 байт, должен быть > Jmin)
 ```
 
 **Правила:**
-- Jmax **ДОЛЖЕН быть меньше MTU** (1280–1500)
+- Jc: 1–128 (больше = больше шума, больше overhead)
+- Jmax **ДОЛЖЕН быть > Jmin**
+- Jmax не должен превышать MTU (обычно 1280)
 - Фрагментированный UDP — красный флаг для DPI
+- Типичные значения для умеренного overhead: Jc=5, Jmin=10, Jmax=50
 
 #### CPS: Мимикрия под QUIC (AWG 2.0)
 
 Пакеты I1–I5 отправляются перед каждым хэндшейком и выглядят как реальный QUIC:
 
 ```ini
-# Мимикрия под QUIC Initial
-I1 = <b 0xc7000000010><r 8><c><t><r 50>
-I2 = <b 0xc7000000010><rc 8><r 32><t>
+# Пример: мимикрия под DNS-ответ kinopoisk.ru/yandex.net (QUIC Initial)
+I1 = <b 0x084481800001000300000000077469636b65747306776964676574096b696e6f706f69736b0272750000010001c00c0005000100000039001806776964676574077469636b6574730679616e646578c025c0390005000100000039002b1765787465726e616c2d7469636b6574732d776964676574066166697368610679616e646578036e657400c05d000100010000001c000457fafe25>
+I2 =
+I3 =
+I4 =
+I5 =
 ```
 
-> **Примечание**: I1–I5 настраиваются **на клиентской стороне** (или на сервере в AWG 2.0 для автоматической раздачи клиентам).
+> **ВАЖНО**: I1–I5 — это **клиентские** параметры. На сервере AWG 2.0 они 
+> передаются клиентам автоматически, но в конфиге `awg0.conf` на сервере
+> их следует **оставлять закомментированными** или пустыми.
+>
+> Если I1 пуст — вся CPS-цепочка (I1–I5) пропускается. CPS активируется
+> только если задан непустой I1.
+>
+> Используйте `--cps` флаг при генерации:
+> ```bash
+> python3 scripts/generate-awg-params.py --format=conf --cps
+> ```
 
 ### 5.3 Порт и DNS
 
@@ -339,7 +467,7 @@ cd /opt/amnezia-api
 /opt/amnezia-api/
 ├── app/              # FastAPI приложение
 ├── alembic/          # Миграции БД
-├── tests/            # Тесты (82 шт.: 79 non-Docker + 3 Docker/PG)
+├── tests/            # Тесты (97 шт.: 94 non-Docker + 3 Docker/PG)
 ├── scripts/          # Утилиты (preflight-check.sh, generate-awg-params.py)
 ├── docker-compose.yml
 ├── Dockerfile
@@ -403,14 +531,16 @@ AWG_SERVER_LISTEN_PORT=443
 
 # === AWG Обфускация (СОВПАДАЕТ с awg0.conf!) ===
 AWG_JC=5
-AWG_JMIN=100
-AWG_JMAX=500
-AWG_S1=50
-AWG_S2=40
-AWG_H1=956725763
-AWG_H2=1815549167
-AWG_H3=3739528785
-AWG_H4=1269349381
+AWG_JMIN=10
+AWG_JMAX=50
+AWG_S1=108
+AWG_S2=133
+AWG_S3=59
+AWG_S4=12
+AWG_H1=1269054716-1906550250
+AWG_H2=1936460770-2146743909
+AWG_H3=2147175849-2147188334
+AWG_H4=2147196766-2147410679
 
 # === Database ===
 PG_USER=amnezia_api
@@ -429,10 +559,12 @@ LOG_LEVEL=INFO
 
 ### 7.3 Критическое правило
 
-> **Параметры AWG_JC, AWG_JMIN, AWG_JMAX, AWG_S1, AWG_S2, AWG_H1–AWG_H4 в `.env`
+> **Параметры AWG_JC, AWG_JMIN, AWG_JMAX, AWG_S1–AWG_S4, AWG_H1–AWG_H4 в `.env`
 > ДОЛЖНЫ ТОЧНО СОВПАДАТЬ с параметрами в `/opt/amnezia/awg/awg0.conf`.**
 >
 > Если они различаются, клиентские конфиги не смогут подключиться к серверу.
+> H1–H4 должны быть указаны как диапазоны (формат `"lo-hi"`) — так же, как
+> в конфиге сервера.
 
 ---
 
@@ -679,9 +811,8 @@ sudo systemctl restart docker
 | OpenVPN | **Заблокирован** | Opcode `0x38`, паттерны TLS |
 | IPsec/IKEv2 | **Заблокирован** | С 2022–2023 |
 | Shadowsocks | **На мобильном заблокирован** | Энтропийный анализ, с октября 2024 |
-| AmneziaWG 1.0 | **Заблокирован** | С июля 2025, обнаружены сигнатуры |
-| AmneziaWG 1.5 | **Работает** | Переработанные паттерны |
-| **AmneziaWG 2.0** | **Работает** | Динамические заголовки + CPS мимикрия |
+| AmneziaWG 1.x | **Детектируется** | Фиксированные H-значения → сигнатурный анализ |
+| **AmneziaWG 2.0** | **Работает** | Динамические H-диапазоны + CPS мимикрия |
 | VLESS/XRay Reality | Частично тестируется | Блокировки начались с ноября 2025 |
 
 ### 12.2 Ключевые принципы
@@ -736,6 +867,15 @@ docker compose logs amnezia-api 2>&1 | head -50
 | DNS не работает | `AWG_DNS=8.8.8.8`, `AllowedIPs = 0.0.0.0/0` |
 | Медленно | Уменьшите S4 (affects every data packet) |
 
+### Контейнер и bind mount
+
+| Симптом | Решение |
+|---------|---------|
+| `cannot access /opt/amnezia/awg/awg0.conf` | Нет bind mount — пересоздайте контейнер с `-v /opt/amnezia/awg:/opt/amnezia/awg` |
+| `awg-quick save` ошибка `does not exist` | `awg-quick save` ищет конфиг в `/etc/amnezia/amneziawg/`, которого нет. Используйте ручное добавление peer в конфиг-файл |
+| После смены настроек в приложении пропал bind mount | Приложение AmneziaVPN пересоздаёт контейнер без bind mount. Повторите шаг 3.1 |
+| Контейнер в restart loop | Убедитесь что используете `amnezia-awg2:latest` (собранный приложением), а не базовый `amneziavpn/amneziawg-go:latest` |
+
 ### Проверка AWG-контейнера
 
 ```bash
@@ -760,13 +900,17 @@ docker exec amnezia-awg2 ping -c 3 8.8.8.8
 - [ ] Docker + Docker Compose установлены
 - [ ] IP forwarding включен (`sysctl net.ipv4.ip_forward`)
 - [ ] AWG 2.0 контейнер запущен (`docker ps | grep amnezia-awg2`)
+- [ ] Контейнер имеет bind mount `/opt/amnezia/awg` (`docker inspect amnezia-awg2 | grep Binds`)
+- [ ] AWG слушает на порту 443/UDP (`ss -ulnp | grep 443`)
 - [ ] AWG интерфейс поднят (`docker exec amnezia-awg2 awg show awg0`)
+- [ ] H1–H4 в формате диапазонов (AWG 2.0)
+- [ ] S3, S4 заданы (AWG 2.0)
 - [ ] Серверный публичный ключ сохранён
 - [ ] `.env` создан из `.env.example` с уникальными значениями
 - [ ] `API_BEARER_TOKEN` сгенерирован (≥32 символа)
 - [ ] `PG_PASSWORD` сгенерирован и вставлен в `DATABASE_URL`
 - [ ] `AWG_ENDPOINT` = ваш внешний IP:443
-- [ ] Параметры обфускации в `.env` совпадают с `awg0.conf`
+- [ ] Параметры обфускации в `.env` совпадают с `awg0.conf` (включая S3, S4, H-диапазоны)
 - [ ] `DOCKER_GID` совпадает с `stat -c '%g' /var/run/docker.sock`
 - [ ] `docker compose up -d --build` → все 3 контейнера healthy
 - [ ] Health endpoint возвращает `"status": "ok"`

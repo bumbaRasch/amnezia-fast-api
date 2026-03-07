@@ -163,7 +163,7 @@ curl -s http://localhost:8000/metrics \
 curl -sf http://localhost:8000/api/v1/health -H "Authorization: Bearer $TOKEN" | jq .status
 
 # Прямая проверка
-ssh xui-serv 'sudo docker exec amnezia-awg2 wg show'
+ssh xui-serv 'sudo docker exec amnezia-awg2 awg show'
 ssh xui-serv 'sudo ss -lunp | rg 443'
 ssh xui-serv 'sudo ufw status | rg 443'
 

@@ -16,7 +16,7 @@ ssh xui-serv 'sudo docker ps --filter name=amnezia-awg2 --filter name=amnezia-ap
 
 ### 3. Handshake
 ```bash
-ssh xui-serv 'sudo docker exec amnezia-awg2 wg show | sed -n "1,120p"'
+ssh xui-serv 'sudo docker exec amnezia-awg2 awg show | sed -n "1,120p"'
 ```
 
 ### 4. Логи без всплесков ошибок
