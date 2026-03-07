@@ -522,7 +522,9 @@ async def test_batch_issue_increments_metrics_counter(client, mock_wg, auth_head
 
 
 @pytest.mark.asyncio
-async def test_idempotent_issue_does_not_increment_counter(client, mock_wg, auth_headers):
+async def test_idempotent_issue_does_not_increment_counter(
+    client, mock_wg, auth_headers
+):
     """Idempotent duplicate POST /issue should NOT increment CLIENTS_ISSUED."""
     resp = await client.post(
         "/api/v1/clients/issue",

@@ -193,9 +193,7 @@ class Settings(BaseSettings):
         except ValueError:
             raise ValueError(f"H value must be integer or range (N-M), got: {v}")
         if lo < 5 or hi > _H_MAX:
-            raise ValueError(
-                f"H value endpoints must be in [5, {_H_MAX}], got: {v}"
-            )
+            raise ValueError(f"H value endpoints must be in [5, {_H_MAX}], got: {v}")
         if hi < lo:
             raise ValueError(f"H range lo must be <= hi, got: {v}")
         return v

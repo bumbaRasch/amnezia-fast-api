@@ -122,7 +122,10 @@ async def test_metrics_endpoint_accessible_with_auth(client, auth_headers):
     assert resp.status_code == 200
     body = resp.text
     # Standard prometheus-fastapi-instrumentator metric (awg_api_ namespace)
-    assert "awg_api_http_request_duration_seconds" in body or "http_request_duration_seconds" in body
+    assert (
+        "awg_api_http_request_duration_seconds" in body
+        or "http_request_duration_seconds" in body
+    )
 
 
 @pytest.mark.asyncio
@@ -132,7 +135,10 @@ async def test_metrics_contains_default_histogram(client, auth_headers):
     await client.get("/api/v1/clients", headers=auth_headers)
     resp = await client.get("/metrics", headers=auth_headers)
     assert resp.status_code == 200
-    assert "awg_api_http_request_duration" in resp.text or "http_request_duration" in resp.text
+    assert (
+        "awg_api_http_request_duration" in resp.text
+        or "http_request_duration" in resp.text
+    )
 
 
 # ── Custom business metrics ───────────────────────────────────────

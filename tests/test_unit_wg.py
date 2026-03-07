@@ -132,8 +132,10 @@ def test_build_client_config_cps_i1_only():
         m.awg_i4 = ""
         m.awg_i5 = ""
         conf = build_client_config(
-            private_key="P", address="10.8.1.5",
-            server_public_key="S", preshared_key="K",
+            private_key="P",
+            address="10.8.1.5",
+            server_public_key="S",
+            preshared_key="K",
         )
     assert "I1 = <b 0xc700000001><r 50><t><c>" in conf
     assert "I2 =" not in conf
@@ -153,8 +155,10 @@ def test_build_client_config_cps_full_chain():
         m.awg_i4 = "<r 10>"
         m.awg_i5 = "<r 5>"
         conf = build_client_config(
-            private_key="P", address="10.8.1.5",
-            server_public_key="S", preshared_key="K",
+            private_key="P",
+            address="10.8.1.5",
+            server_public_key="S",
+            preshared_key="K",
         )
     for i in range(1, 6):
         assert f"I{i} =" in conf
@@ -420,6 +424,7 @@ def test_validator_s4_rejects_negative():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="awg_s4"):
             from app.config import Settings
+
             Settings()
 
 
@@ -436,6 +441,7 @@ def test_validator_s1_s2_collision():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="collision"):
             from app.config import Settings
+
             Settings()
 
 
@@ -451,6 +457,7 @@ def test_validator_h_rejects_invalid_format():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="H value"):
             from app.config import Settings
+
             Settings()
 
 
@@ -480,6 +487,7 @@ def test_validator_i_rejects_newlines():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="injection"):
             from app.config import Settings
+
             Settings()
 
 
@@ -498,6 +506,7 @@ def test_validator_jc_rejects_zero():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="awg_jc"):
             from app.config import Settings
+
             Settings()
 
 
@@ -513,6 +522,7 @@ def test_validator_jc_rejects_over_128():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="awg_jc"):
             from app.config import Settings
+
             Settings()
 
 
@@ -528,6 +538,7 @@ def test_validator_jmin_rejects_over_1279():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="awg_jmin"):
             from app.config import Settings
+
             Settings()
 
 
@@ -543,6 +554,7 @@ def test_validator_jmax_rejects_over_1280():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="awg_jmax"):
             from app.config import Settings
+
             Settings()
 
 
@@ -559,6 +571,7 @@ def test_validator_jmax_must_exceed_jmin():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="awg_jmax.*must be.*awg_jmin"):
             from app.config import Settings
+
             Settings()
 
 
@@ -577,6 +590,7 @@ def test_validator_h_rejects_value_below_5():
     with patch.dict(os.environ, env):
         with pytest.raises(ValidationError, match="H value"):
             from app.config import Settings
+
             Settings()
 
 
