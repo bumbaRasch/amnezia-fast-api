@@ -30,6 +30,10 @@ USER appuser
 
 EXPOSE 8000
 
+# WARNING: Do NOT add --workers >1 without configuring PROMETHEUS_MULTIPROC_DIR
+# and updating app/metrics.py to use CollectorRegistry + MultiProcessCollector.
+# prometheus_client requires shared-directory mode for multi-worker setups.
+# See: https://prometheus.github.io/client_python/multiprocess/
 # SEC-4: --forwarded-allow-ips should list only trusted proxy IPs.
 # Default to Docker bridge (172.17.0.0/16); override via FORWARDED_ALLOW_IPS env var.
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-172.17.0.1}"]

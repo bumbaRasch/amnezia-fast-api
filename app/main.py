@@ -198,7 +198,9 @@ if settings.enable_metrics:
         inprogress_name="http_requests_inprogress",
         inprogress_labels=True,
     )
-    instrumentator.instrument(app).expose(
+    instrumentator.instrument(
+        app, metric_namespace="awg", metric_subsystem="api"
+    ).expose(
         app,
         include_in_schema=False,
         should_gzip=True,

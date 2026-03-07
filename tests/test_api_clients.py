@@ -500,6 +500,51 @@ async def test_revoke_increments_metrics_counter(client, mock_wg, auth_headers):
     assert after == before + 1
 
 
+@pytest.mark.asyncio
+async def test_batch_issue_increments_metrics_counter(client, mock_wg, auth_headers):
+    """vpn_clients_issued_total counter should increment by batch count."""
+    before = CLIENTS_ISSUED._value.get()
+    resp = await client.post(
+        "/api/v1/clients/batch-issue",
+        headers=auth_headers,
+        json={
+            "clients": [
+                {"name": "batch-m1"},
+                {"name": "batch-m2"},
+                {"name": "batch-m3"},
+            ]
+        },
+    )
+    assert resp.status_code == 201
+    assert len(resp.json()["issued"]) == 3
+    after = CLIENTS_ISSUED._value.get()
+    assert after == before + 3
+
+
+@pytest.mark.asyncio
+async def test_idempotent_issue_does_not_increment_counter(client, mock_wg, auth_headers):
+    """Idempotent duplicate POST /issue should NOT increment CLIENTS_ISSUED."""
+    resp = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "idem-metrics", "request_id": "unique-req-42"},
+    )
+    assert resp.status_code == 201
+    before = CLIENTS_ISSUED._value.get()
+
+    # Same request_id → idempotent hit
+    resp2 = await client.post(
+        "/api/v1/clients/issue",
+        headers=auth_headers,
+        json={"name": "idem-metrics2", "request_id": "unique-req-42"},
+    )
+    assert resp2.status_code == 200
+    assert resp2.headers.get("X-Idempotent") == "true"
+
+    after = CLIENTS_ISSUED._value.get()
+    assert after == before, "Counter should not increment on idempotent duplicate"
+
+
 # ── User-ID filter (FEAT) ────────────────────────────────────────
 
 

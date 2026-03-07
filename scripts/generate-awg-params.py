@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import secrets
-import sys
 
 
 def generate_h_values() -> list[int]:

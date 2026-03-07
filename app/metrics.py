@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import time
 
 from prometheus_client import Counter, Gauge
 from sqlalchemy import func, select
@@ -59,6 +60,33 @@ CLIENTS_BY_STATUS = Gauge(
     ["status"],
 )
 
+# ── Operational health gauges ─────────────────────────────────────
+
+GAUGE_REFRESH_LAST_SUCCESS = Gauge(
+    "vpn_gauge_refresh_last_success_timestamp_seconds",
+    "Unix timestamp of last successful gauge refresh from DB",
+)
+
+GAUGE_REFRESH_ERRORS = Counter(
+    "vpn_gauge_refresh_errors_total",
+    "Total number of failed gauge refresh attempts",
+)
+
+DB_POOL_CHECKED_OUT = Gauge(
+    "vpn_db_pool_checked_out",
+    "DB connections currently in use",
+)
+
+DB_POOL_OVERFLOW = Gauge(
+    "vpn_db_pool_overflow",
+    "DB connections in overflow above pool_size",
+)
+
+DB_POOL_CHECKEDIN = Gauge(
+    "vpn_db_pool_checkedin",
+    "DB connections available (idle) in pool",
+)
+
 
 async def refresh_gauges() -> None:
     """Query the DB and update gauge values.
@@ -66,7 +94,7 @@ async def refresh_gauges() -> None:
     Imports are deferred to avoid circular dependencies with database/models.
     """
     from app.config import settings
-    from app.database import async_session
+    from app.database import async_session, engine
     from app.models import Client, ClientStatus
 
     try:
@@ -97,7 +125,18 @@ async def refresh_gauges() -> None:
 
             free = usable - active_count
             IP_POOL_AVAILABLE.set(max(free, 0))
+
+        # DB pool metrics (only available for connection-pooled drivers like asyncpg)
+        pool = engine.pool
+        if hasattr(pool, "checkedout"):
+            DB_POOL_CHECKED_OUT.set(pool.checkedout())
+            DB_POOL_OVERFLOW.set(pool.overflow())
+            DB_POOL_CHECKEDIN.set(pool.checkedin())
+
+        # Mark successful refresh timestamp for staleness alerting
+        GAUGE_REFRESH_LAST_SUCCESS.set(time.time())
     except Exception:
+        GAUGE_REFRESH_ERRORS.inc()
         logger.warning("metrics_gauge_refresh_failed", exc_info=True)
 
 

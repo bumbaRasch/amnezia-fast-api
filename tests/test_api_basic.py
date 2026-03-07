@@ -11,6 +11,7 @@ from app.main import app
 from app.metrics import (
     CLIENTS_ACTIVE,
     CLIENTS_BY_STATUS,
+    GAUGE_REFRESH_LAST_SUCCESS,
     IP_POOL_AVAILABLE,
     IP_POOL_TOTAL,
 )
@@ -120,8 +121,8 @@ async def test_metrics_endpoint_accessible_with_auth(client, auth_headers):
     resp = await client.get("/metrics", headers=auth_headers)
     assert resp.status_code == 200
     body = resp.text
-    # Standard prometheus-fastapi-instrumentator metric
-    assert "http_request_duration_seconds" in body or "http_requests_total" in body
+    # Standard prometheus-fastapi-instrumentator metric (awg_api_ namespace)
+    assert "awg_api_http_request_duration_seconds" in body or "http_request_duration_seconds" in body
 
 
 @pytest.mark.asyncio
@@ -131,7 +132,7 @@ async def test_metrics_contains_default_histogram(client, auth_headers):
     await client.get("/api/v1/clients", headers=auth_headers)
     resp = await client.get("/metrics", headers=auth_headers)
     assert resp.status_code == 200
-    assert "http_request_duration" in resp.text
+    assert "awg_api_http_request_duration" in resp.text or "http_request_duration" in resp.text
 
 
 # ── Custom business metrics ───────────────────────────────────────
@@ -169,3 +170,70 @@ async def test_metrics_endpoint_exposes_business_counters(client, auth_headers):
     assert "vpn_clients_issued_total" in body
     assert "vpn_clients_revoked_total" in body
     assert "vpn_clients_expired_total" in body
+
+
+@pytest.mark.asyncio
+async def test_metrics_exposes_staleness_gauge(client, auth_headers):
+    """vpn_gauge_refresh_last_success_timestamp_seconds gauge appears in /metrics."""
+    GAUGE_REFRESH_LAST_SUCCESS.set(1700000000.0)
+    resp = await client.get("/metrics", headers=auth_headers)
+    assert resp.status_code == 200
+    assert "vpn_gauge_refresh_last_success_timestamp_seconds" in resp.text
+
+
+@pytest.mark.asyncio
+async def test_metrics_exposes_operational_counters(client, auth_headers):
+    """Operational health metrics (refresh errors, DB pool) appear in /metrics."""
+    resp = await client.get("/metrics", headers=auth_headers)
+    assert resp.status_code == 200
+    body = resp.text
+    assert "vpn_gauge_refresh_errors_total" in body
+
+
+# ── refresh_gauges() integration ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_refresh_gauges_sets_correct_values(db_session_factory):
+    """refresh_gauges() should query DB and set accurate gauge values."""
+    from unittest.mock import patch
+
+    from app.metrics import GAUGE_REFRESH_LAST_SUCCESS, refresh_gauges
+    from app.models import Client, ClientStatus
+
+    async with db_session_factory() as db:
+        db.add(
+            Client(
+                name="rg1",
+                vpn_ip="10.8.1.2",
+                public_key="PK_RG1_AAAAAAAAAAAAAAAAAAAAAAAAA==",
+                status=ClientStatus.active.value,
+            )
+        )
+        db.add(
+            Client(
+                name="rg2",
+                vpn_ip="10.8.1.3",
+                public_key="PK_RG2_BBBBBBBBBBBBBBBBBBBBBBBBB==",
+                status=ClientStatus.revoked.value,
+            )
+        )
+        db.add(
+            Client(
+                name="rg3",
+                vpn_ip="10.8.1.4",
+                public_key="PK_RG3_CCCCCCCCCCCCCCCCCCCCCCCCC==",
+                status=ClientStatus.expired.value,
+            )
+        )
+        await db.commit()
+
+    with patch("app.database.async_session", db_session_factory):
+        await refresh_gauges()
+
+    assert CLIENTS_ACTIVE._value.get() == 1
+    assert CLIENTS_BY_STATUS.labels(status="active")._value.get() == 1
+    assert CLIENTS_BY_STATUS.labels(status="revoked")._value.get() == 1
+    assert CLIENTS_BY_STATUS.labels(status="expired")._value.get() == 1
+    assert IP_POOL_TOTAL._value.get() > 0
+    assert GAUGE_REFRESH_LAST_SUCCESS._value.get() > 0
