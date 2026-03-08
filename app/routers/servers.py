@@ -226,7 +226,7 @@ async def update_server(
     update_data = body.model_dump(exclude_unset=True)
     if not update_data:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No fields to update",
         )
 
@@ -247,7 +247,7 @@ async def update_server(
     new_jmin = update_data.get("awg_jmin", server.awg_jmin)
     if new_jmax <= new_jmin:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"awg_jmax ({new_jmax}) must be > awg_jmin ({new_jmin})",
         )
 
@@ -255,7 +255,7 @@ async def update_server(
     new_s2 = update_data.get("awg_s2", server.awg_s2)
     if new_s1 + 56 == new_s2:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"S1 ({new_s1}) + 56 == S2 ({new_s2}): packet size collision",
         )
 
