@@ -31,6 +31,15 @@ def _make_ssh_conn(*, run_stdout: str = "", run_raise: Exception | None = None):
     return conn
 
 
+def _patch_connect(conn):
+    """Patch ``asyncssh.connect`` to return *conn* as a proper coroutine."""
+    return patch(
+        "app.transports.ssh.asyncssh.connect",
+        new_callable=AsyncMock,
+        return_value=conn,
+    )
+
+
 def _transport(**kw) -> SSHDockerTransport:
     """Shortcut to build a transport with sensible defaults."""
     defaults = {
@@ -55,7 +64,7 @@ async def test_ensure_connected_creates_new_connection():
     t = _transport()
     conn = _make_ssh_conn(run_stdout="")
 
-    with patch("app.transports.ssh.asyncssh.connect", return_value=conn):
+    with _patch_connect(conn):
         result = await t._ensure_connected()
 
     assert result is conn
@@ -85,7 +94,7 @@ async def test_ensure_connected_reconnects_on_stale():
 
     new_conn = _make_ssh_conn(run_stdout="")
 
-    with patch("app.transports.ssh.asyncssh.connect", return_value=new_conn):
+    with _patch_connect(new_conn):
         result = await t._ensure_connected()
 
     old_conn.close.assert_called_once()
@@ -98,9 +107,7 @@ async def test_ensure_connected_sets_client_keys():
     t = _transport(ssh_key_path="/root/.ssh/key")
     conn = _make_ssh_conn()
 
-    with patch(
-        "app.transports.ssh.asyncssh.connect", return_value=conn
-    ) as mock_connect:
+    with _patch_connect(conn) as mock_connect:
         await t._ensure_connected()
 
     call_kwargs = mock_connect.call_args[1]
@@ -112,9 +119,7 @@ async def test_ensure_connected_sets_known_hosts():
     t = _transport(known_hosts="/etc/ssh/known_hosts")
     conn = _make_ssh_conn()
 
-    with patch(
-        "app.transports.ssh.asyncssh.connect", return_value=conn
-    ) as mock_connect:
+    with _patch_connect(conn) as mock_connect:
         await t._ensure_connected()
 
     call_kwargs = mock_connect.call_args[1]
@@ -127,9 +132,7 @@ async def test_ensure_connected_omits_optional_fields():
     t = _transport(ssh_username=None, ssh_key_path=None, known_hosts=None)
     conn = _make_ssh_conn()
 
-    with patch(
-        "app.transports.ssh.asyncssh.connect", return_value=conn
-    ) as mock_connect:
+    with _patch_connect(conn) as mock_connect:
         await t._ensure_connected()
 
     call_kwargs = mock_connect.call_args[1]
