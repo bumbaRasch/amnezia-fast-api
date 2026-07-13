@@ -1,20 +1,20 @@
-fastapi[standard]==0.129.0
-uvicorn[standard]==0.40.0
-sqlalchemy[asyncio]==2.0.46
+fastapi[standard]==0.139.0
+uvicorn[standard]==0.51.0
+sqlalchemy[asyncio]==2.0.51
 asyncpg==0.31.0
-alembic==1.18.3
+alembic==1.18.5
 aiosqlite==0.22.1
-pydantic==2.12.5
-pydantic-settings==2.12.0
-python-multipart==0.0.22
-cryptography==44.0.3
+pydantic==2.13.4
+pydantic-settings==2.14.2
+python-multipart==0.0.32
+cryptography==49.0.0
 qrcode[pil]==8.2
 httpx==0.28.1
-redis==7.1.0
+redis==8.0.1
 fastapi-limiter==0.2.0
-structlog==25.5.0
-prometheus-fastapi-instrumentator==7.1.0
-asyncssh>=2.14.0,<3.0.0
+structlog==26.1.0
+prometheus-fastapi-instrumentator==8.0.2
+asyncssh>=2.24.0,<3.0.0
 
 # test dependencies
-fakeredis==2.34.1
+fakeredis==2.36.2
